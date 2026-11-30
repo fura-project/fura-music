@@ -3,13 +3,71 @@ execution:
   mode: HUMAN_DIRECTED
   work_domain: MIXED
   state: HUMAN_REVIEW
-  acceptance_milestone: HD_038_COLLECTION_SEARCH_IDENTITY_RADAR_CONVERGENCE
-  active_workstream: COLLECTION_LOADING_SEARCH_IDENTITY_CONVERGENCE
-  current_task: VERIFY_COMPLETE_COLLECTION_SEARCH_IDENTITY_AND_RADAR_CONVERGENCE
-  next_action: HUMAN_REVIEW_SEARCH_UI_AND_OPTIONAL_LIVE_TRACK_DETAIL_GATES
+  acceptance_milestone: HD_039_QQ_TRACK_FAVORITE_PRODUCTION_PROMOTION
+  active_workstream: QQ_TRACK_FAVORITE_PRODUCTION_AND_COMPATIBILITY
+  current_task: VERIFY_QQ_TRACK_FAVORITE_LIVE_REVERSIBLE_ROUNDTRIP_AND_UI_SYNC
+  next_action: RUN_HUMAN_OPERATED_DISPOSABLE_QQ_FAVORITE_ROUNDTRIP_GATE
 ---
 
 # Current State
+
+- **2026-11-29 HD-039 QQ Music Track Favorite production promotion & write compatibility validation:**
+  Promoted `music.musicasset.SongFavRead / IsSongFanByMid` into production QQ
+  Heart resolution and upgraded single-track favorite mutations (`dirId = 201`)
+  to a preflight + single-write + mandatory-readback state machine with
+  write-only compatibility profiles (`C0`–`C4`) and opt-in Human-operated
+  reversible live acceptance gates:
+  1. **Workstream A (Direct Status Production Promotion & Foreground Heart):**
+     Promoted `crates/qqmusic-client/src/track_like_status.rs` out of
+     research-only with `.follow_redirects(false)` and `429`/`2001` rate-limit
+     mapping (while keeping offline `IsSongFanById` strictly behind
+     `track-like-status-research`); added generation-scoped, mutation-revision-fenced,
+     bounded (`512` entries, `120s` TTL) in-memory caching and per-MID
+     single-flight (`tokio::sync::watch` + RAII drop guard) in
+     `QqMusicProvider::direct_track_like_status` / `direct_track_like_statuses`;
+     exposed one minimal cancellable single-use Bridge handle
+     (`TrackLikeStatusHandle` / `begin_track_like_status_lookup`, FRB 2.13.0
+     codegen clean with 0 orphaned files); wired `RustTrackLikeStatusGateway`
+     (QQ-only, `null` for NetEase) into `TrackLikePresentationController` with
+     strict precedence (`confirmed override -> warm exact snapshot -> bounded direct status`),
+     same-generation conflict blocking (`unknown` + `outcome=conflict` diagnostic),
+     immediate `confirming` readback on `outcomeUnknown`, Heart availability
+     decoupled from `UserLibraryStage.error` and 12-page Liked Songs scans, and
+     `NowPlayingBar` / `MusicTrackRow` `confirming` + `retryResolve` wiring.
+  2. **Workstream B (Favorite Write Compatibility Matrix & 9-Step Mutation Machine):**
+     Implemented write-only `QqTrackLikeWriteProfile` (`C0` `WebSignedBaseline`
+     frozen as `PRODUCTION_ACTIVE`, `C1` write-only browser UA, `C2` `tid: 0` +
+     `bFmtUtf8: true`, `C3` captured `euin` cookie without fabricating browser
+     cookies, `C4` modern `ct = "11"` / `cv = 13020508`), deterministic
+     `QqWebCsrfTokens` (`QqGtkSource::MusicKey`), secret-free
+     `QqTrackLikeWriteDiagnostic` and `inspect_track_like_request_shape`, and
+     upgraded `QqMusicProvider::set_track_liked` / `set_track_liked_with_profile`
+     to execute preflight `IsSongFanByMid` -> zero-write no-op / preflight abort
+     -> generation verification & pre-write cache eviction -> at most **one**
+     write (0 retries, 0 auto profile rotation) -> mandatory post-write
+     `IsSongFanByMid` readback, preserving login credentials on `80105`, `2000`,
+     and `2001`/`429`. Added opt-in Debug-only `#[ignore]`d reversible roundtrip
+     gates (`bounded_disposable_qq_track_favorite_roundtrip_gate` and
+     `bounded_disposable_wechat_track_favorite_roundtrip_gate`) selectable via
+     `FURA_QQ_TRACK_FAVORITE_PROFILE=c0..c4`. Global `QqProtocolProfile::Web`
+     User-Agent, playback/MPRIS, Radar, search, and NetEase remain untouched.
+  - **Verification:** `cargo fmt --all -- --check`, strict `cargo clippy -D warnings`
+    on `qqmusic-client` (default & `track-like-status-research`),
+    `provider-qqmusic`, and `rust_lib_flutterustmusic --no-deps` (0 warnings),
+    `cargo test --workspace --all-targets` (**853 passed, 0 failed, 39 ignored**
+    across 45 suites), `cargo test -p qqmusic-client --features track-like-status-research --all-targets`
+    (**281 passed, 0 failed, 28 ignored** across 16 suites), `dart format` clean,
+    `dart analyze` (0 errors, 0 warnings, 0 new lints), full `flutter test --no-pub`
+    (**1,210/1,210 passed** before final 2 concurrency-fencing tests, followed by
+    clean re-run of affected Flutter library/gateway/controller/playback suites
+    including both new tests), `python3 scripts/ci/audit_privacy_hygiene.py`,
+    `python3 scripts/ci/test_privacy_audits.py` (50 run, 48 ok, 2 skipped), and
+    `git diff --check`.
+  - **Pending Human Gate (`HUMAN_REVIEW`):** Real QQ cloud reversible write
+    acceptance (`LIVE_ADD`, `LIVE_ADD_READBACK`, `LIVE_REMOVE`,
+    `LIVE_REMOVE_READBACK`, `INITIAL_STATE_RESTORED`) and real-account live UI
+    Heart sync remain `NOT_RUN` because no real signed-in QQ account exists in
+    this environment. [Production promotion & write compatibility audit](docs/research/qqmusic-track-like-production-2026-11-29.md).
 
 - **2026-11-25 HD-038 collection search completeness, historical track identity & Radar convergence:**
   Decoupled collection data reading, search coverage, list rendering virtualization,

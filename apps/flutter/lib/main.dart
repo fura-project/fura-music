@@ -320,6 +320,12 @@ MusicProviderDependencies _buildProviderDependencies({
         qqSessionContinuation: qqMusic ? continueSession : null,
         neteaseSessionContinuation: qqMusic ? null : continueSession,
       ),
+      trackLikeStatusGateway: qqMusic
+          ? RustTrackLikeStatusGateway(
+              credentialVault: credentialVault,
+              sessionContinuation: sessionContinuation,
+            )
+          : null,
       albumFavoriteGateway: qqMusic
           ? RustAlbumFavoriteGateway(
               credentialVault: credentialVault,

@@ -57,7 +57,8 @@ Future<MusicTrackAction?> resolveMusicTrackLikeAction(
     AuthoritativeTrackLikeState.notLiked => MusicTrackAction.like,
     AuthoritativeTrackLikeState.unavailable ||
     AuthoritativeTrackLikeState.unknown ||
-    AuthoritativeTrackLikeState.loading => null,
+    AuthoritativeTrackLikeState.loading ||
+    AuthoritativeTrackLikeState.confirming => null,
   };
 }
 

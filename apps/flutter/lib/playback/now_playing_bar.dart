@@ -475,13 +475,17 @@ class _TrackLikeButtonState extends State<_TrackLikeButton> {
       return const SizedBox.shrink();
     }
     final liked = state == AuthoritativeTrackLikeState.liked;
+    final confirming = state == AuthoritativeTrackLikeState.confirming;
     final pending =
         state == AuthoritativeTrackLikeState.loading ||
+        confirming ||
         controller.mutations.isTrackPending(widget.track);
     final membershipUnknown = state == AuthoritativeTrackLikeState.unknown;
     final button = IconButton(
       key: const ValueKey('now-playing-track-like'),
-      tooltip: membershipUnknown
+      tooltip: confirming
+          ? context.l10n.libraryTrackLikeConfirming
+          : membershipUnknown
           ? context.l10n.commonRetry
           : liked
           ? context.l10n.libraryUnlikeTrack
@@ -491,7 +495,7 @@ class _TrackLikeButtonState extends State<_TrackLikeButton> {
       onPressed: pending
           ? null
           : membershipUnknown
-          ? () => unawaited(controller.resolve(widget.track))
+          ? () => unawaited(controller.retryResolve(widget.track))
           : () => unawaited(
               performTrackLikeAction(
                 context: context,

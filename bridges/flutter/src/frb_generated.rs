@@ -62,7 +62,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 532392532;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1889786752;
 
 // Section: executor
 
@@ -6308,6 +6308,160 @@ fn wire__crate__api__track_likes__TrackLikeMutationHandle_run_impl(
         },
     )
 }
+fn wire__crate__api__track_likes__TrackLikeStatusHandle_cancel_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "TrackLikeStatusHandle_cancel",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(
+                    crate::api::track_likes::TrackLikeStatusHandle::cancel(&*api_that_guard),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__track_likes__TrackLikeStatusHandle_is_active_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "TrackLikeStatusHandle_is_active",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>(
+                    crate::api::track_likes::TrackLikeStatusHandle::is_active(&*api_that_guard),
+                )?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__track_likes__TrackLikeStatusHandle_run_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "TrackLikeStatusHandle_run",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, ()>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::track_likes::TrackLikeStatusHandle::run(&*api_that_guard)
+                                .await,
+                        )?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__music_video__TrackMusicVideoLoadHandle_cancel_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -7920,6 +8074,43 @@ fn wire__crate__api__track_likes__begin_track_like_mutation_impl(
                     api_opaque_track_id,
                     api_desired_state,
                 ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__track_likes__begin_track_like_status_lookup_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "begin_track_like_status_lookup",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_provider_id = <String>::sse_decode(&mut deserializer);
+            let api_opaque_track_id = <String>::sse_decode(&mut deserializer);
+            let api_bypass_cache = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok =
+                    Ok::<_, ()>(crate::api::track_likes::begin_track_like_status_lookup(
+                        api_provider_id,
+                        api_opaque_track_id,
+                        api_bypass_cache,
+                    ))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -9879,6 +10070,9 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
     flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeMutationHandle>
 );
 flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
+    flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>
+);
+flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
     flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackMusicVideoLoadHandle>
 );
 flutter_rust_bridge::frb_generated_moi_arc_impl_value!(
@@ -10290,6 +10484,16 @@ impl SseDecode for TrackLikeMutationHandle {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <RustOpaqueMoi<
             flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeMutationHandle>,
+        >>::sse_decode(deserializer);
+        return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
+    }
+}
+
+impl SseDecode for TrackLikeStatusHandle {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
         >>::sse_decode(deserializer);
         return flutter_rust_bridge::for_generated::rust_auto_opaque_decode_owned(inner);
     }
@@ -10764,6 +10968,18 @@ impl SseDecode
 impl SseDecode
     for RustOpaqueMoi<
         flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeMutationHandle>,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <usize>::sse_decode(deserializer);
+        return decode_rust_opaque_moi(inner);
+    }
+}
+
+impl SseDecode
+    for RustOpaqueMoi<
+        flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
     >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -12494,6 +12710,32 @@ impl SseDecode for Option<crate::api::track_likes::TrackLikeState> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::track_likes::TrackLikeState>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::track_likes::TrackLikeStatusFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::track_likes::TrackLikeStatusFailure>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::track_likes::TrackLikeStatusValue> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::track_likes::TrackLikeStatusValue>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -14483,6 +14725,55 @@ impl SseDecode for crate::api::track_likes::TrackLikeState {
     }
 }
 
+impl SseDecode for crate::api::track_likes::TrackLikeStatusFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::track_likes::TrackLikeStatusFailure::CoreUnavailable,
+            1 => crate::api::track_likes::TrackLikeStatusFailure::Unsupported,
+            2 => crate::api::track_likes::TrackLikeStatusFailure::AuthenticationRequired,
+            3 => crate::api::track_likes::TrackLikeStatusFailure::CredentialRejected,
+            4 => crate::api::track_likes::TrackLikeStatusFailure::RateLimited,
+            5 => crate::api::track_likes::TrackLikeStatusFailure::Network,
+            6 => crate::api::track_likes::TrackLikeStatusFailure::ServiceUnavailable,
+            7 => crate::api::track_likes::TrackLikeStatusFailure::InvalidRequest,
+            8 => crate::api::track_likes::TrackLikeStatusFailure::InvalidResponse,
+            9 => crate::api::track_likes::TrackLikeStatusFailure::Replaced,
+            10 => crate::api::track_likes::TrackLikeStatusFailure::Cancelled,
+            11 => crate::api::track_likes::TrackLikeStatusFailure::AlreadyRunning,
+            _ => unreachable!("Invalid variant for TrackLikeStatusFailure: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::track_likes::TrackLikeStatusResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_status =
+            <Option<crate::api::track_likes::TrackLikeStatusValue>>::sse_decode(deserializer);
+        let mut var_failure =
+            <Option<crate::api::track_likes::TrackLikeStatusFailure>>::sse_decode(deserializer);
+        return crate::api::track_likes::TrackLikeStatusResult {
+            status: var_status,
+            failure: var_failure,
+        };
+    }
+}
+
+impl SseDecode for crate::api::track_likes::TrackLikeStatusValue {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::track_likes::TrackLikeStatusValue::Liked,
+            1 => crate::api::track_likes::TrackLikeStatusValue::NotLiked,
+            2 => crate::api::track_likes::TrackLikeStatusValue::Unknown,
+            _ => unreachable!("Invalid variant for TrackLikeStatusValue: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::music_video::TrackMusicVideoLoad {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -14665,25 +14956,26 @@ fn pde_ffi_dispatcher_primary_impl(
 112 => wire__crate__api__search__QqMusicTrackSearchPageLoadHandle_run_impl(port, ptr, rust_vec_len, data_len),
 117 => wire__crate__api__library__RecentTrackPageLoadHandle_run_impl(port, ptr, rust_vec_len, data_len),
 120 => wire__crate__api__track_likes__TrackLikeMutationHandle_run_impl(port, ptr, rust_vec_len, data_len),
-123 => wire__crate__api__music_video__TrackMusicVideoLoadHandle_run_impl(port, ptr, rust_vec_len, data_len),
-126 => wire__crate__api__library__UserPlaylistLoadHandle_run_impl(port, ptr, rust_vec_len, data_len),
-129 => wire__crate__api__netease_authentication__authenticate_netease_sms_code_impl(port, ptr, rust_vec_len, data_len),
-130 => wire__crate__api__netease_authentication__authenticate_netease_with_system_browser_impl(port, ptr, rust_vec_len, data_len),
-166 => wire__crate__api__netease_authentication__cancel_active_netease_system_browser_login_and_wait_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__bootstrap__init_app_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__netease_authentication__prepare_netease_refresh_after_read_rejection_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__netease_authentication__prepare_netease_refresh_checkpoint_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__authentication__prepare_qq_music_refresh_after_read_rejection_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__authentication__prepare_qq_music_refresh_checkpoint_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__netease_authentication__request_netease_sms_code_impl(port, ptr, rust_vec_len, data_len),
-213 => wire__crate__api__netease_authentication__start_netease_qr_login_impl(port, ptr, rust_vec_len, data_len),
-214 => wire__crate__api__authentication__start_qq_music_desktop_quick_login_impl(port, ptr, rust_vec_len, data_len),
-215 => wire__crate__api__authentication__start_qq_music_qr_login_impl(port, ptr, rust_vec_len, data_len),
-216 => wire__crate__api__authentication__start_qq_music_wechat_qr_login_impl(port, ptr, rust_vec_len, data_len),
-217 => wire__crate__api__netease_authentication__verify_netease_staged_refresh_candidate_impl(port, ptr, rust_vec_len, data_len),
-218 => wire__crate__api__authentication__verify_qq_music_staged_refresh_candidate_impl(port, ptr, rust_vec_len, data_len),
-219 => wire__crate__api__netease_authentication__verify_restored_netease_credential_impl(port, ptr, rust_vec_len, data_len),
-220 => wire__crate__api__authentication__verify_restored_qq_music_credential_impl(port, ptr, rust_vec_len, data_len),
+123 => wire__crate__api__track_likes__TrackLikeStatusHandle_run_impl(port, ptr, rust_vec_len, data_len),
+126 => wire__crate__api__music_video__TrackMusicVideoLoadHandle_run_impl(port, ptr, rust_vec_len, data_len),
+129 => wire__crate__api__library__UserPlaylistLoadHandle_run_impl(port, ptr, rust_vec_len, data_len),
+132 => wire__crate__api__netease_authentication__authenticate_netease_sms_code_impl(port, ptr, rust_vec_len, data_len),
+133 => wire__crate__api__netease_authentication__authenticate_netease_with_system_browser_impl(port, ptr, rust_vec_len, data_len),
+170 => wire__crate__api__netease_authentication__cancel_active_netease_system_browser_login_and_wait_impl(port, ptr, rust_vec_len, data_len),
+190 => wire__crate__api__bootstrap__init_app_impl(port, ptr, rust_vec_len, data_len),
+193 => wire__crate__api__netease_authentication__prepare_netease_refresh_after_read_rejection_impl(port, ptr, rust_vec_len, data_len),
+194 => wire__crate__api__netease_authentication__prepare_netease_refresh_checkpoint_impl(port, ptr, rust_vec_len, data_len),
+195 => wire__crate__api__authentication__prepare_qq_music_refresh_after_read_rejection_impl(port, ptr, rust_vec_len, data_len),
+196 => wire__crate__api__authentication__prepare_qq_music_refresh_checkpoint_impl(port, ptr, rust_vec_len, data_len),
+198 => wire__crate__api__netease_authentication__request_netease_sms_code_impl(port, ptr, rust_vec_len, data_len),
+217 => wire__crate__api__netease_authentication__start_netease_qr_login_impl(port, ptr, rust_vec_len, data_len),
+218 => wire__crate__api__authentication__start_qq_music_desktop_quick_login_impl(port, ptr, rust_vec_len, data_len),
+219 => wire__crate__api__authentication__start_qq_music_qr_login_impl(port, ptr, rust_vec_len, data_len),
+220 => wire__crate__api__authentication__start_qq_music_wechat_qr_login_impl(port, ptr, rust_vec_len, data_len),
+221 => wire__crate__api__netease_authentication__verify_netease_staged_refresh_candidate_impl(port, ptr, rust_vec_len, data_len),
+222 => wire__crate__api__authentication__verify_qq_music_staged_refresh_candidate_impl(port, ptr, rust_vec_len, data_len),
+223 => wire__crate__api__netease_authentication__verify_restored_netease_credential_impl(port, ptr, rust_vec_len, data_len),
+224 => wire__crate__api__authentication__verify_restored_qq_music_credential_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -14781,87 +15073,90 @@ fn pde_ffi_dispatcher_sync_impl(
 116 => wire__crate__api__library__RecentTrackPageLoadHandle_is_active_impl(ptr, rust_vec_len, data_len),
 118 => wire__crate__api__track_likes__TrackLikeMutationHandle_cancel_impl(ptr, rust_vec_len, data_len),
 119 => wire__crate__api__track_likes__TrackLikeMutationHandle_is_active_impl(ptr, rust_vec_len, data_len),
-121 => wire__crate__api__music_video__TrackMusicVideoLoadHandle_cancel_impl(ptr, rust_vec_len, data_len),
-122 => wire__crate__api__music_video__TrackMusicVideoLoadHandle_is_active_impl(ptr, rust_vec_len, data_len),
-124 => wire__crate__api__library__UserPlaylistLoadHandle_cancel_impl(ptr, rust_vec_len, data_len),
-125 => wire__crate__api__library__UserPlaylistLoadHandle_is_active_impl(ptr, rust_vec_len, data_len),
-127 => wire__crate__api__netease_authentication__abort_netease_credential_refresh_impl(ptr, rust_vec_len, data_len),
-128 => wire__crate__api__authentication__abort_qq_music_credential_refresh_impl(ptr, rust_vec_len, data_len),
-131 => wire__crate__api__album_favorites__begin_album_favorite_mutation_impl(ptr, rust_vec_len, data_len),
-132 => wire__crate__api__media__begin_media_resolution_impl(ptr, rust_vec_len, data_len),
-133 => wire__crate__api__playlist_creation__begin_playlist_creation_impl(ptr, rust_vec_len, data_len),
-134 => wire__crate__api__playlist_deletion__begin_playlist_deletion_impl(ptr, rust_vec_len, data_len),
-135 => wire__crate__api__playlist_tracks__begin_playlist_track_mutation_impl(ptr, rust_vec_len, data_len),
-136 => wire__crate__api__library__begin_playlist_track_page_load_impl(ptr, rust_vec_len, data_len),
-137 => wire__crate__api__authentication__begin_qq_music_account_summary_load_impl(ptr, rust_vec_len, data_len),
-138 => wire__crate__api__album__begin_qq_music_album_details_load_impl(ptr, rust_vec_len, data_len),
-139 => wire__crate__api__search__begin_qq_music_album_search_page_load_impl(ptr, rust_vec_len, data_len),
-140 => wire__crate__api__album__begin_qq_music_album_track_page_load_impl(ptr, rust_vec_len, data_len),
-141 => wire__crate__api__artist__begin_qq_music_artist_album_page_load_impl(ptr, rust_vec_len, data_len),
-142 => wire__crate__api__search__begin_qq_music_artist_search_page_load_impl(ptr, rust_vec_len, data_len),
-143 => wire__crate__api__artist__begin_qq_music_artist_track_page_load_impl(ptr, rust_vec_len, data_len),
-144 => wire__crate__api__recommendations__begin_qq_music_daily_recommendation_load_impl(ptr, rust_vec_len, data_len),
-145 => wire__crate__api__favorite_albums__begin_qq_music_favorite_album_page_load_impl(ptr, rust_vec_len, data_len),
-146 => wire__crate__api__favorite_artists__begin_qq_music_favorite_artist_page_load_impl(ptr, rust_vec_len, data_len),
-147 => wire__crate__api__lyrics__begin_qq_music_lyric_load_impl(ptr, rust_vec_len, data_len),
-148 => wire__crate__api__new_albums__begin_qq_music_new_album_page_load_impl(ptr, rust_vec_len, data_len),
-149 => wire__crate__api__new_songs__begin_qq_music_new_songs_load_impl(ptr, rust_vec_len, data_len),
-150 => wire__crate__api__recommendations__begin_qq_music_official_playlist_page_load_impl(ptr, rust_vec_len, data_len),
-151 => wire__crate__api__recommendations__begin_qq_music_personalized_playlists_load_impl(ptr, rust_vec_len, data_len),
-152 => wire__crate__api__recommendations__begin_qq_music_personalized_tracks_load_impl(ptr, rust_vec_len, data_len),
-153 => wire__crate__api__search__begin_qq_music_playlist_search_page_load_impl(ptr, rust_vec_len, data_len),
-154 => wire__crate__api__recommendations__begin_qq_music_radar_track_page_load_impl(ptr, rust_vec_len, data_len),
-155 => wire__crate__api__rankings__begin_qq_music_ranking_group_load_impl(ptr, rust_vec_len, data_len),
-156 => wire__crate__api__rankings__begin_qq_music_ranking_track_page_load_impl(ptr, rust_vec_len, data_len),
-157 => wire__crate__api__recommendations__begin_qq_music_recommended_playlist_page_load_impl(ptr, rust_vec_len, data_len),
-158 => wire__crate__api__recommendations__begin_qq_music_related_tracks_load_impl(ptr, rust_vec_len, data_len),
-159 => wire__crate__api__comments__begin_qq_music_track_comment_page_load_impl(ptr, rust_vec_len, data_len),
-160 => wire__crate__api__search__begin_qq_music_track_search_page_load_impl(ptr, rust_vec_len, data_len),
-161 => wire__crate__api__library__begin_recent_track_page_load_impl(ptr, rust_vec_len, data_len),
-162 => wire__crate__api__track_likes__begin_track_like_mutation_impl(ptr, rust_vec_len, data_len),
-163 => wire__crate__api__music_video__begin_track_music_video_load_impl(ptr, rust_vec_len, data_len),
-164 => wire__crate__api__library__begin_user_playlist_load_impl(ptr, rust_vec_len, data_len),
-165 => wire__crate__api__bootstrap__bootstrap_status_impl(ptr, rust_vec_len, data_len),
-167 => wire__crate__api__netease_authentication__cancel_netease_credential_verification_impl(ptr, rust_vec_len, data_len),
-168 => wire__crate__api__netease_authentication__cancel_netease_qr_login_start_impl(ptr, rust_vec_len, data_len),
-169 => wire__crate__api__netease_authentication__cancel_netease_sms_authentication_impl(ptr, rust_vec_len, data_len),
-170 => wire__crate__api__netease_authentication__cancel_netease_sms_code_request_impl(ptr, rust_vec_len, data_len),
-171 => wire__crate__api__netease_authentication__cancel_netease_sms_login_impl(ptr, rust_vec_len, data_len),
-172 => wire__crate__api__netease_authentication__cancel_netease_system_browser_login_impl(ptr, rust_vec_len, data_len),
-173 => wire__crate__api__authentication__cancel_qq_music_credential_verification_impl(ptr, rust_vec_len, data_len),
-174 => wire__crate__api__authentication__cancel_qq_music_desktop_quick_login_start_impl(ptr, rust_vec_len, data_len),
-175 => wire__crate__api__authentication__cancel_qq_music_qr_login_start_impl(ptr, rust_vec_len, data_len),
-176 => wire__crate__api__authentication__cancel_qq_music_wechat_qr_login_start_impl(ptr, rust_vec_len, data_len),
-177 => wire__crate__api__netease_authentication__commit_netease_staged_refresh_candidate_impl(ptr, rust_vec_len, data_len),
-178 => wire__crate__api__authentication__commit_qq_music_staged_refresh_candidate_impl(ptr, rust_vec_len, data_len),
-179 => wire__crate__api__queue__create_playback_queue_impl(ptr, rust_vec_len, data_len),
-180 => wire__crate__api__listening__create_recent_listening_impl(ptr, rust_vec_len, data_len),
-181 => wire__crate__api__authentication__debug_export_qq_music_credential_transfer_impl(ptr, rust_vec_len, data_len),
-182 => wire__crate__api__authentication__debug_import_qq_music_credential_transfer_impl(ptr, rust_vec_len, data_len),
-183 => wire__crate__api__netease_authentication__export_netease_credential_for_secure_storage_impl(ptr, rust_vec_len, data_len),
-184 => wire__crate__api__netease_authentication__export_or_create_netease_installation_identity_impl(ptr, rust_vec_len, data_len),
-185 => wire__crate__api__authentication__export_qq_music_credential_for_secure_storage_impl(ptr, rust_vec_len, data_len),
-187 => wire__crate__api__netease_authentication__netease_has_authenticated_credential_impl(ptr, rust_vec_len, data_len),
-188 => wire__crate__api__netease_authentication__netease_system_browser_login_supported_impl(ptr, rust_vec_len, data_len),
-193 => wire__crate__api__authentication__qq_music_has_authenticated_credential_impl(ptr, rust_vec_len, data_len),
-195 => wire__crate__api__library__request_track_membership_refresh_impl(ptr, rust_vec_len, data_len),
-196 => wire__crate__api__netease_authentication__reserve_netease_credential_verification_impl(ptr, rust_vec_len, data_len),
-197 => wire__crate__api__netease_authentication__reserve_netease_qr_login_start_impl(ptr, rust_vec_len, data_len),
-198 => wire__crate__api__netease_authentication__reserve_netease_sms_code_request_impl(ptr, rust_vec_len, data_len),
-199 => wire__crate__api__netease_authentication__reserve_netease_sms_login_impl(ptr, rust_vec_len, data_len),
-200 => wire__crate__api__netease_authentication__reserve_netease_system_browser_login_impl(ptr, rust_vec_len, data_len),
-201 => wire__crate__api__authentication__reserve_qq_music_credential_verification_impl(ptr, rust_vec_len, data_len),
-202 => wire__crate__api__authentication__reserve_qq_music_desktop_quick_login_start_impl(ptr, rust_vec_len, data_len),
-203 => wire__crate__api__authentication__reserve_qq_music_qr_login_start_impl(ptr, rust_vec_len, data_len),
-204 => wire__crate__api__authentication__reserve_qq_music_wechat_qr_login_start_impl(ptr, rust_vec_len, data_len),
-205 => wire__crate__api__netease_authentication__restore_netease_credential_from_secure_storage_impl(ptr, rust_vec_len, data_len),
-206 => wire__crate__api__netease_authentication__restore_netease_installation_identity_impl(ptr, rust_vec_len, data_len),
-207 => wire__crate__api__netease_authentication__restore_netease_staged_credential_rotation_impl(ptr, rust_vec_len, data_len),
-208 => wire__crate__api__authentication__restore_qq_music_credential_from_secure_storage_impl(ptr, rust_vec_len, data_len),
-209 => wire__crate__api__authentication__restore_qq_music_staged_credential_rotation_impl(ptr, rust_vec_len, data_len),
-210 => wire__crate__api__netease_authentication__sign_out_netease_impl(ptr, rust_vec_len, data_len),
-211 => wire__crate__api__authentication__sign_out_qq_music_impl(ptr, rust_vec_len, data_len),
-212 => wire__crate__api__netease_authentication__stage_netease_official_web_credential_impl(ptr, rust_vec_len, data_len),
+121 => wire__crate__api__track_likes__TrackLikeStatusHandle_cancel_impl(ptr, rust_vec_len, data_len),
+122 => wire__crate__api__track_likes__TrackLikeStatusHandle_is_active_impl(ptr, rust_vec_len, data_len),
+124 => wire__crate__api__music_video__TrackMusicVideoLoadHandle_cancel_impl(ptr, rust_vec_len, data_len),
+125 => wire__crate__api__music_video__TrackMusicVideoLoadHandle_is_active_impl(ptr, rust_vec_len, data_len),
+127 => wire__crate__api__library__UserPlaylistLoadHandle_cancel_impl(ptr, rust_vec_len, data_len),
+128 => wire__crate__api__library__UserPlaylistLoadHandle_is_active_impl(ptr, rust_vec_len, data_len),
+130 => wire__crate__api__netease_authentication__abort_netease_credential_refresh_impl(ptr, rust_vec_len, data_len),
+131 => wire__crate__api__authentication__abort_qq_music_credential_refresh_impl(ptr, rust_vec_len, data_len),
+134 => wire__crate__api__album_favorites__begin_album_favorite_mutation_impl(ptr, rust_vec_len, data_len),
+135 => wire__crate__api__media__begin_media_resolution_impl(ptr, rust_vec_len, data_len),
+136 => wire__crate__api__playlist_creation__begin_playlist_creation_impl(ptr, rust_vec_len, data_len),
+137 => wire__crate__api__playlist_deletion__begin_playlist_deletion_impl(ptr, rust_vec_len, data_len),
+138 => wire__crate__api__playlist_tracks__begin_playlist_track_mutation_impl(ptr, rust_vec_len, data_len),
+139 => wire__crate__api__library__begin_playlist_track_page_load_impl(ptr, rust_vec_len, data_len),
+140 => wire__crate__api__authentication__begin_qq_music_account_summary_load_impl(ptr, rust_vec_len, data_len),
+141 => wire__crate__api__album__begin_qq_music_album_details_load_impl(ptr, rust_vec_len, data_len),
+142 => wire__crate__api__search__begin_qq_music_album_search_page_load_impl(ptr, rust_vec_len, data_len),
+143 => wire__crate__api__album__begin_qq_music_album_track_page_load_impl(ptr, rust_vec_len, data_len),
+144 => wire__crate__api__artist__begin_qq_music_artist_album_page_load_impl(ptr, rust_vec_len, data_len),
+145 => wire__crate__api__search__begin_qq_music_artist_search_page_load_impl(ptr, rust_vec_len, data_len),
+146 => wire__crate__api__artist__begin_qq_music_artist_track_page_load_impl(ptr, rust_vec_len, data_len),
+147 => wire__crate__api__recommendations__begin_qq_music_daily_recommendation_load_impl(ptr, rust_vec_len, data_len),
+148 => wire__crate__api__favorite_albums__begin_qq_music_favorite_album_page_load_impl(ptr, rust_vec_len, data_len),
+149 => wire__crate__api__favorite_artists__begin_qq_music_favorite_artist_page_load_impl(ptr, rust_vec_len, data_len),
+150 => wire__crate__api__lyrics__begin_qq_music_lyric_load_impl(ptr, rust_vec_len, data_len),
+151 => wire__crate__api__new_albums__begin_qq_music_new_album_page_load_impl(ptr, rust_vec_len, data_len),
+152 => wire__crate__api__new_songs__begin_qq_music_new_songs_load_impl(ptr, rust_vec_len, data_len),
+153 => wire__crate__api__recommendations__begin_qq_music_official_playlist_page_load_impl(ptr, rust_vec_len, data_len),
+154 => wire__crate__api__recommendations__begin_qq_music_personalized_playlists_load_impl(ptr, rust_vec_len, data_len),
+155 => wire__crate__api__recommendations__begin_qq_music_personalized_tracks_load_impl(ptr, rust_vec_len, data_len),
+156 => wire__crate__api__search__begin_qq_music_playlist_search_page_load_impl(ptr, rust_vec_len, data_len),
+157 => wire__crate__api__recommendations__begin_qq_music_radar_track_page_load_impl(ptr, rust_vec_len, data_len),
+158 => wire__crate__api__rankings__begin_qq_music_ranking_group_load_impl(ptr, rust_vec_len, data_len),
+159 => wire__crate__api__rankings__begin_qq_music_ranking_track_page_load_impl(ptr, rust_vec_len, data_len),
+160 => wire__crate__api__recommendations__begin_qq_music_recommended_playlist_page_load_impl(ptr, rust_vec_len, data_len),
+161 => wire__crate__api__recommendations__begin_qq_music_related_tracks_load_impl(ptr, rust_vec_len, data_len),
+162 => wire__crate__api__comments__begin_qq_music_track_comment_page_load_impl(ptr, rust_vec_len, data_len),
+163 => wire__crate__api__search__begin_qq_music_track_search_page_load_impl(ptr, rust_vec_len, data_len),
+164 => wire__crate__api__library__begin_recent_track_page_load_impl(ptr, rust_vec_len, data_len),
+165 => wire__crate__api__track_likes__begin_track_like_mutation_impl(ptr, rust_vec_len, data_len),
+166 => wire__crate__api__track_likes__begin_track_like_status_lookup_impl(ptr, rust_vec_len, data_len),
+167 => wire__crate__api__music_video__begin_track_music_video_load_impl(ptr, rust_vec_len, data_len),
+168 => wire__crate__api__library__begin_user_playlist_load_impl(ptr, rust_vec_len, data_len),
+169 => wire__crate__api__bootstrap__bootstrap_status_impl(ptr, rust_vec_len, data_len),
+171 => wire__crate__api__netease_authentication__cancel_netease_credential_verification_impl(ptr, rust_vec_len, data_len),
+172 => wire__crate__api__netease_authentication__cancel_netease_qr_login_start_impl(ptr, rust_vec_len, data_len),
+173 => wire__crate__api__netease_authentication__cancel_netease_sms_authentication_impl(ptr, rust_vec_len, data_len),
+174 => wire__crate__api__netease_authentication__cancel_netease_sms_code_request_impl(ptr, rust_vec_len, data_len),
+175 => wire__crate__api__netease_authentication__cancel_netease_sms_login_impl(ptr, rust_vec_len, data_len),
+176 => wire__crate__api__netease_authentication__cancel_netease_system_browser_login_impl(ptr, rust_vec_len, data_len),
+177 => wire__crate__api__authentication__cancel_qq_music_credential_verification_impl(ptr, rust_vec_len, data_len),
+178 => wire__crate__api__authentication__cancel_qq_music_desktop_quick_login_start_impl(ptr, rust_vec_len, data_len),
+179 => wire__crate__api__authentication__cancel_qq_music_qr_login_start_impl(ptr, rust_vec_len, data_len),
+180 => wire__crate__api__authentication__cancel_qq_music_wechat_qr_login_start_impl(ptr, rust_vec_len, data_len),
+181 => wire__crate__api__netease_authentication__commit_netease_staged_refresh_candidate_impl(ptr, rust_vec_len, data_len),
+182 => wire__crate__api__authentication__commit_qq_music_staged_refresh_candidate_impl(ptr, rust_vec_len, data_len),
+183 => wire__crate__api__queue__create_playback_queue_impl(ptr, rust_vec_len, data_len),
+184 => wire__crate__api__listening__create_recent_listening_impl(ptr, rust_vec_len, data_len),
+185 => wire__crate__api__authentication__debug_export_qq_music_credential_transfer_impl(ptr, rust_vec_len, data_len),
+186 => wire__crate__api__authentication__debug_import_qq_music_credential_transfer_impl(ptr, rust_vec_len, data_len),
+187 => wire__crate__api__netease_authentication__export_netease_credential_for_secure_storage_impl(ptr, rust_vec_len, data_len),
+188 => wire__crate__api__netease_authentication__export_or_create_netease_installation_identity_impl(ptr, rust_vec_len, data_len),
+189 => wire__crate__api__authentication__export_qq_music_credential_for_secure_storage_impl(ptr, rust_vec_len, data_len),
+191 => wire__crate__api__netease_authentication__netease_has_authenticated_credential_impl(ptr, rust_vec_len, data_len),
+192 => wire__crate__api__netease_authentication__netease_system_browser_login_supported_impl(ptr, rust_vec_len, data_len),
+197 => wire__crate__api__authentication__qq_music_has_authenticated_credential_impl(ptr, rust_vec_len, data_len),
+199 => wire__crate__api__library__request_track_membership_refresh_impl(ptr, rust_vec_len, data_len),
+200 => wire__crate__api__netease_authentication__reserve_netease_credential_verification_impl(ptr, rust_vec_len, data_len),
+201 => wire__crate__api__netease_authentication__reserve_netease_qr_login_start_impl(ptr, rust_vec_len, data_len),
+202 => wire__crate__api__netease_authentication__reserve_netease_sms_code_request_impl(ptr, rust_vec_len, data_len),
+203 => wire__crate__api__netease_authentication__reserve_netease_sms_login_impl(ptr, rust_vec_len, data_len),
+204 => wire__crate__api__netease_authentication__reserve_netease_system_browser_login_impl(ptr, rust_vec_len, data_len),
+205 => wire__crate__api__authentication__reserve_qq_music_credential_verification_impl(ptr, rust_vec_len, data_len),
+206 => wire__crate__api__authentication__reserve_qq_music_desktop_quick_login_start_impl(ptr, rust_vec_len, data_len),
+207 => wire__crate__api__authentication__reserve_qq_music_qr_login_start_impl(ptr, rust_vec_len, data_len),
+208 => wire__crate__api__authentication__reserve_qq_music_wechat_qr_login_start_impl(ptr, rust_vec_len, data_len),
+209 => wire__crate__api__netease_authentication__restore_netease_credential_from_secure_storage_impl(ptr, rust_vec_len, data_len),
+210 => wire__crate__api__netease_authentication__restore_netease_installation_identity_impl(ptr, rust_vec_len, data_len),
+211 => wire__crate__api__netease_authentication__restore_netease_staged_credential_rotation_impl(ptr, rust_vec_len, data_len),
+212 => wire__crate__api__authentication__restore_qq_music_credential_from_secure_storage_impl(ptr, rust_vec_len, data_len),
+213 => wire__crate__api__authentication__restore_qq_music_staged_credential_rotation_impl(ptr, rust_vec_len, data_len),
+214 => wire__crate__api__netease_authentication__sign_out_netease_impl(ptr, rust_vec_len, data_len),
+215 => wire__crate__api__authentication__sign_out_qq_music_impl(ptr, rust_vec_len, data_len),
+216 => wire__crate__api__netease_authentication__stage_netease_official_web_credential_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -15602,6 +15897,26 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<TrackLikeMutationHandle>>
     for TrackLikeMutationHandle
 {
     fn into_into_dart(self) -> FrbWrapper<TrackLikeMutationHandle> {
+        self.into()
+    }
+}
+
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for FrbWrapper<TrackLikeStatusHandle> {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self.0)
+            .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for FrbWrapper<TrackLikeStatusHandle>
+{
+}
+
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<TrackLikeStatusHandle>>
+    for TrackLikeStatusHandle
+{
+    fn into_into_dart(self) -> FrbWrapper<TrackLikeStatusHandle> {
         self.into()
     }
 }
@@ -19042,6 +19357,80 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::track_likes::TrackLikeState>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::track_likes::TrackLikeStatusFailure {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::CoreUnavailable => 0.into_dart(),
+            Self::Unsupported => 1.into_dart(),
+            Self::AuthenticationRequired => 2.into_dart(),
+            Self::CredentialRejected => 3.into_dart(),
+            Self::RateLimited => 4.into_dart(),
+            Self::Network => 5.into_dart(),
+            Self::ServiceUnavailable => 6.into_dart(),
+            Self::InvalidRequest => 7.into_dart(),
+            Self::InvalidResponse => 8.into_dart(),
+            Self::Replaced => 9.into_dart(),
+            Self::Cancelled => 10.into_dart(),
+            Self::AlreadyRunning => 11.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::track_likes::TrackLikeStatusFailure
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::track_likes::TrackLikeStatusFailure>
+    for crate::api::track_likes::TrackLikeStatusFailure
+{
+    fn into_into_dart(self) -> crate::api::track_likes::TrackLikeStatusFailure {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::track_likes::TrackLikeStatusResult {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.status.into_into_dart().into_dart(),
+            self.failure.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::track_likes::TrackLikeStatusResult
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::track_likes::TrackLikeStatusResult>
+    for crate::api::track_likes::TrackLikeStatusResult
+{
+    fn into_into_dart(self) -> crate::api::track_likes::TrackLikeStatusResult {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::track_likes::TrackLikeStatusValue {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Liked => 0.into_dart(),
+            Self::NotLiked => 1.into_dart(),
+            Self::Unknown => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::track_likes::TrackLikeStatusValue
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::track_likes::TrackLikeStatusValue>
+    for crate::api::track_likes::TrackLikeStatusValue
+{
+    fn into_into_dart(self) -> crate::api::track_likes::TrackLikeStatusValue {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::music_video::TrackMusicVideoLoad {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -19666,6 +20055,18 @@ impl SseEncode for TrackLikeMutationHandle {
     }
 }
 
+impl SseEncode for TrackLikeStatusHandle {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <RustOpaqueMoi<
+            flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
+        >>::sse_encode(
+            flutter_rust_bridge::for_generated::rust_auto_opaque_encode::<_, MoiArc<_>>(self),
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for TrackMusicVideoLoadHandle {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -20175,6 +20576,19 @@ impl SseEncode
 impl SseEncode
     for RustOpaqueMoi<
         flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeMutationHandle>,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        let (ptr, size) = self.sse_encode_raw();
+        <usize>::sse_encode(ptr, serializer);
+        <i32>::sse_encode(size, serializer);
+    }
+}
+
+impl SseEncode
+    for RustOpaqueMoi<
+        flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>,
     >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -21555,6 +21969,26 @@ impl SseEncode for Option<crate::api::track_likes::TrackLikeState> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::track_likes::TrackLikeState>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::track_likes::TrackLikeStatusFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::track_likes::TrackLikeStatusFailure>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::track_likes::TrackLikeStatusValue> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::track_likes::TrackLikeStatusValue>::sse_encode(value, serializer);
         }
     }
 }
@@ -23233,6 +23667,63 @@ impl SseEncode for crate::api::track_likes::TrackLikeState {
     }
 }
 
+impl SseEncode for crate::api::track_likes::TrackLikeStatusFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::track_likes::TrackLikeStatusFailure::CoreUnavailable => 0,
+                crate::api::track_likes::TrackLikeStatusFailure::Unsupported => 1,
+                crate::api::track_likes::TrackLikeStatusFailure::AuthenticationRequired => 2,
+                crate::api::track_likes::TrackLikeStatusFailure::CredentialRejected => 3,
+                crate::api::track_likes::TrackLikeStatusFailure::RateLimited => 4,
+                crate::api::track_likes::TrackLikeStatusFailure::Network => 5,
+                crate::api::track_likes::TrackLikeStatusFailure::ServiceUnavailable => 6,
+                crate::api::track_likes::TrackLikeStatusFailure::InvalidRequest => 7,
+                crate::api::track_likes::TrackLikeStatusFailure::InvalidResponse => 8,
+                crate::api::track_likes::TrackLikeStatusFailure::Replaced => 9,
+                crate::api::track_likes::TrackLikeStatusFailure::Cancelled => 10,
+                crate::api::track_likes::TrackLikeStatusFailure::AlreadyRunning => 11,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::track_likes::TrackLikeStatusResult {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<crate::api::track_likes::TrackLikeStatusValue>>::sse_encode(
+            self.status,
+            serializer,
+        );
+        <Option<crate::api::track_likes::TrackLikeStatusFailure>>::sse_encode(
+            self.failure,
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::track_likes::TrackLikeStatusValue {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::track_likes::TrackLikeStatusValue::Liked => 0,
+                crate::api::track_likes::TrackLikeStatusValue::NotLiked => 1,
+                crate::api::track_likes::TrackLikeStatusValue::Unknown => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::music_video::TrackMusicVideoLoad {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -24119,6 +24610,20 @@ mod io {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_flutterustmusic_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>>::increment_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn frbgen_flutterustmusic_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>>::decrement_strong_count(ptr as _);
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "C" fn frbgen_flutterustmusic_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
         ptr: *const std::ffi::c_void,
     ) {
@@ -24897,6 +25402,20 @@ mod web {
         ptr: *const std::ffi::c_void,
     ) {
         MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeMutationHandle>>::decrement_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>>::increment_strong_count(ptr as _);
+    }
+
+    #[wasm_bindgen]
+    pub fn rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+        ptr: *const std::ffi::c_void,
+    ) {
+        MoiArc::<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>>::decrement_strong_count(ptr as _);
     }
 
     #[wasm_bindgen]

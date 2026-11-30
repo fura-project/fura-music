@@ -19,6 +19,7 @@ bool get providerDiagnosticsEnabled =>
 
 enum ProviderDiagnosticOperation {
   trackMembership,
+  trackLikeStatus,
   albumMembership,
   trackLikeMutation,
   albumFavoriteMutation,
@@ -36,6 +37,7 @@ enum ProviderDiagnosticOutcome {
   definitiveFailure,
   unavailable,
   alreadyRunning,
+  conflict,
 }
 
 enum ProviderDiagnosticGeneration { current, replaced }

@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterustmusic/authentication/credential_vault.dart';
+import 'package:flutterustmusic/authentication/qq_session_continuation.dart';
 import 'package:flutterustmusic/library/track_like_gateway.dart';
+import 'package:flutterustmusic/src/rust/api/authentication.dart'
+    as bridge_auth;
 import 'package:flutterustmusic/src/rust/api/track_likes.dart' as bridge;
 
 void main() {
@@ -278,6 +282,169 @@ void main() {
       TrackLikeMutationFailure.credentialRejectedStorageCleanupFailed,
     );
   });
+
+  test('maps direct status values and every typed failure', () {
+    for (final pair in [
+      (bridge.TrackLikeStatusValue.liked, TrackLikeDirectStatus.liked),
+      (bridge.TrackLikeStatusValue.notLiked, TrackLikeDirectStatus.notLiked),
+      (bridge.TrackLikeStatusValue.unknown, TrackLikeDirectStatus.unknown),
+    ]) {
+      final result = mapBridgeTrackLikeStatus(
+        bridge.TrackLikeStatusResult(status: pair.$1),
+      );
+      expect(result.status, pair.$2);
+      expect(result.failure, isNull);
+    }
+
+    final failures = {
+      bridge.TrackLikeStatusFailure.coreUnavailable:
+          TrackLikeStatusFailure.coreUnavailable,
+      bridge.TrackLikeStatusFailure.unsupported:
+          TrackLikeStatusFailure.unsupported,
+      bridge.TrackLikeStatusFailure.authenticationRequired:
+          TrackLikeStatusFailure.authenticationRequired,
+      bridge.TrackLikeStatusFailure.credentialRejected:
+          TrackLikeStatusFailure.credentialRejected,
+      bridge.TrackLikeStatusFailure.rateLimited:
+          TrackLikeStatusFailure.rateLimited,
+      bridge.TrackLikeStatusFailure.network: TrackLikeStatusFailure.network,
+      bridge.TrackLikeStatusFailure.serviceUnavailable:
+          TrackLikeStatusFailure.serviceUnavailable,
+      bridge.TrackLikeStatusFailure.invalidRequest:
+          TrackLikeStatusFailure.invalidRequest,
+      bridge.TrackLikeStatusFailure.invalidResponse:
+          TrackLikeStatusFailure.invalidResponse,
+      bridge.TrackLikeStatusFailure.replaced: TrackLikeStatusFailure.replaced,
+      bridge.TrackLikeStatusFailure.cancelled: TrackLikeStatusFailure.cancelled,
+      bridge.TrackLikeStatusFailure.alreadyRunning:
+          TrackLikeStatusFailure.alreadyRunning,
+    };
+    for (final MapEntry(key: input, value: expected) in failures.entries) {
+      final result = mapBridgeTrackLikeStatus(
+        bridge.TrackLikeStatusResult(failure: input),
+      );
+      expect(result.status, isNull);
+      expect(result.failure, expected);
+    }
+
+    for (final contradictory in [
+      const bridge.TrackLikeStatusResult(),
+      const bridge.TrackLikeStatusResult(
+        status: bridge.TrackLikeStatusValue.liked,
+        failure: bridge.TrackLikeStatusFailure.network,
+      ),
+    ]) {
+      expect(
+        mapBridgeTrackLikeStatus(contradictory).failure,
+        TrackLikeStatusFailure.invalidResponse,
+      );
+    }
+  });
+
+  test('direct status gateway retries once after successful continuation and preserves vault on rate limit', () async {
+    final vault = _Vault();
+    var calls = 0;
+    late bool sawBypassCache;
+    final gateway = RustTrackLikeStatusGateway(
+      credentialVault: vault,
+      sessionContinuation: QqSessionContinuationCoordinator(
+        SerializedCredentialVault(_Vault(), stagedVault: _Vault()),
+        prepareAfterReadRejection: () async =>
+            const bridge_auth.QqMusicRefreshPreparation(
+              reusedNewGeneration: true,
+            ),
+      ),
+      operationFactory: (provider, opaque, bypassCache) {
+        calls += 1;
+        sawBypassCache = bypassCache;
+        return _StatusOperation(
+          calls == 1
+              ? const TrackLikeStatusResult(
+                  failure: TrackLikeStatusFailure.credentialRejected,
+                )
+              : const TrackLikeStatusResult(
+                  status: TrackLikeDirectStatus.liked,
+                ),
+        );
+      },
+    );
+
+    final retried = await gateway
+        .beginLookup(
+          providerId: 'qq-music',
+          opaqueTrackId: 'track:41001:0:fixtureMid:fixtureFileMid',
+          bypassCache: true,
+        )
+        .run();
+    expect(retried.status, TrackLikeDirectStatus.liked);
+    expect(retried.failure, isNull);
+    expect(calls, 2);
+    expect(sawBypassCache, isTrue);
+    expect(vault.deleteCount, 0);
+
+    final rateLimitVault = _Vault();
+    final rateLimitGateway = RustTrackLikeStatusGateway(
+      credentialVault: rateLimitVault,
+      operationFactory: (_, _, _) => const _StatusOperation(
+        TrackLikeStatusResult(failure: TrackLikeStatusFailure.rateLimited),
+      ),
+    );
+    final limited = await rateLimitGateway
+        .beginLookup(
+          providerId: 'qq-music',
+          opaqueTrackId: 'track:41001:0:fixtureMid:fixtureFileMid',
+        )
+        .run();
+    expect(limited.failure, TrackLikeStatusFailure.rateLimited);
+    expect(rateLimitVault.deleteCount, 0);
+  });
+
+  test('direct status gateway returns cancelled when cancelled during session continuation', () async {
+    final continuationGate = Completer<bridge_auth.QqMusicRefreshPreparation>();
+    var calls = 0;
+    final gateway = RustTrackLikeStatusGateway(
+      credentialVault: _Vault(),
+      sessionContinuation: QqSessionContinuationCoordinator(
+        SerializedCredentialVault(_Vault(), stagedVault: _Vault()),
+        prepareAfterReadRejection: () => continuationGate.future,
+      ),
+      operationFactory: (_, _, _) {
+        calls += 1;
+        return const _StatusOperation(
+          TrackLikeStatusResult(
+            failure: TrackLikeStatusFailure.credentialRejected,
+          ),
+        );
+      },
+    );
+
+    final operation = gateway.beginLookup(
+      providerId: 'qq-music',
+      opaqueTrackId: 'track:41001:0:fixtureMid:fixtureFileMid',
+    );
+    final future = operation.run();
+    await pumpEventQueue();
+    expect(operation.cancel(), isTrue);
+    continuationGate.complete(
+      const bridge_auth.QqMusicRefreshPreparation(reusedNewGeneration: true),
+    );
+    final result = await future;
+    expect(result.status, isNull);
+    expect(result.failure, TrackLikeStatusFailure.cancelled);
+    expect(calls, 1);
+  });
+}
+
+class _StatusOperation implements TrackLikeStatusOperation {
+  const _StatusOperation(this.result);
+
+  final TrackLikeStatusResult result;
+
+  @override
+  bool cancel() => true;
+
+  @override
+  Future<TrackLikeStatusResult> run() async => result;
 }
 
 class _Operation implements TrackLikeMutationOperation {

@@ -748,6 +748,7 @@ class _UserLibraryPageState extends State<UserLibraryPage> {
       enabled: widget.authenticated && widget.capabilities.trackLike,
       playlistGateway: _library.playlistDetailGateway,
       mutations: _libraryMutations,
+      directStatusGateway: _library.trackLikeStatusGateway,
     );
     _albumFavorites = AlbumFavoritePresentationController(
       providerId: widget.settings.musicProvider.providerId,
@@ -895,7 +896,14 @@ class _UserLibraryPageState extends State<UserLibraryPage> {
       widget.playbackDependencies;
 
   void _onLibraryChanged() {
-    _trackLikes.bindLikedPlaylist(_controller.likedSongsPlaylist);
+    if (_controller.stage == UserLibraryStage.authenticationRequired ||
+        _controller.stage == UserLibraryStage.credentialRejected) {
+      _trackLikes.invalidateSession();
+    } else if (_controller.stage == UserLibraryStage.content ||
+        _controller.stage == UserLibraryStage.empty ||
+        _controller.likedSongsPlaylist != null) {
+      _trackLikes.bindLikedPlaylist(_controller.likedSongsPlaylist);
+    }
     final likedPageActive =
         _controller.stage == UserLibraryStage.content ||
         _controller.stage == UserLibraryStage.empty;

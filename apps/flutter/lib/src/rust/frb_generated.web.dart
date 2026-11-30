@@ -195,6 +195,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeMutationHandle;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_TrackLikeStatusHandlePtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_TrackMusicVideoLoadHandlePtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle;
 
@@ -421,6 +425,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   TrackLikeMutationHandle
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeMutationHandle(
+    dynamic raw,
+  );
+
+  @protected
+  TrackLikeStatusHandle
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
     dynamic raw,
   );
 
@@ -659,6 +669,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TrackLikeStatusHandle
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    dynamic raw,
+  );
+
+  @protected
   TrackMusicVideoLoadHandle
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
     dynamic raw,
@@ -889,6 +905,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   TrackLikeMutationHandle
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeMutationHandle(
+    dynamic raw,
+  );
+
+  @protected
+  TrackLikeStatusHandle
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
     dynamic raw,
   );
 
@@ -1218,6 +1240,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackLikeState dco_decode_box_autoadd_track_like_state(dynamic raw);
+
+  @protected
+  TrackLikeStatusFailure dco_decode_box_autoadd_track_like_status_failure(
+    dynamic raw,
+  );
+
+  @protected
+  TrackLikeStatusValue dco_decode_box_autoadd_track_like_status_value(
+    dynamic raw,
+  );
 
   @protected
   TrackMusicVideoLoadFailure
@@ -1737,6 +1769,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackLikeState? dco_decode_opt_box_autoadd_track_like_state(dynamic raw);
 
   @protected
+  TrackLikeStatusFailure? dco_decode_opt_box_autoadd_track_like_status_failure(
+    dynamic raw,
+  );
+
+  @protected
+  TrackLikeStatusValue? dco_decode_opt_box_autoadd_track_like_status_value(
+    dynamic raw,
+  );
+
+  @protected
   TrackMusicVideoLoadFailure?
   dco_decode_opt_box_autoadd_track_music_video_load_failure(dynamic raw);
 
@@ -2163,6 +2205,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackLikeState dco_decode_track_like_state(dynamic raw);
 
   @protected
+  TrackLikeStatusFailure dco_decode_track_like_status_failure(dynamic raw);
+
+  @protected
+  TrackLikeStatusResult dco_decode_track_like_status_result(dynamic raw);
+
+  @protected
+  TrackLikeStatusValue dco_decode_track_like_status_value(dynamic raw);
+
+  @protected
   TrackMusicVideoLoad dco_decode_track_music_video_load(dynamic raw);
 
   @protected
@@ -2420,6 +2471,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TrackLikeStatusHandle
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TrackMusicVideoLoadHandle
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
     SseDeserializer deserializer,
@@ -2654,6 +2711,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TrackLikeStatusHandle
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TrackMusicVideoLoadHandle
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
     SseDeserializer deserializer,
@@ -2884,6 +2947,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   TrackLikeMutationHandle
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeMutationHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrackLikeStatusHandle
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
     SseDeserializer deserializer,
   );
 
@@ -3291,6 +3360,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TrackLikeState sse_decode_box_autoadd_track_like_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrackLikeStatusFailure sse_decode_box_autoadd_track_like_status_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrackLikeStatusValue sse_decode_box_autoadd_track_like_status_value(
     SseDeserializer deserializer,
   );
 
@@ -3918,6 +3997,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  TrackLikeStatusFailure? sse_decode_opt_box_autoadd_track_like_status_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrackLikeStatusValue? sse_decode_opt_box_autoadd_track_like_status_value(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TrackMusicVideoLoadFailure?
   sse_decode_opt_box_autoadd_track_music_video_load_failure(
     SseDeserializer deserializer,
@@ -4460,6 +4549,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   TrackLikeState sse_decode_track_like_state(SseDeserializer deserializer);
 
   @protected
+  TrackLikeStatusFailure sse_decode_track_like_status_failure(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrackLikeStatusResult sse_decode_track_like_status_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TrackLikeStatusValue sse_decode_track_like_status_value(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   TrackMusicVideoLoad sse_decode_track_music_video_load(
     SseDeserializer deserializer,
   );
@@ -4763,6 +4867,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    TrackLikeStatusHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
     TrackMusicVideoLoadHandle self,
     SseSerializer serializer,
@@ -5036,6 +5147,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    TrackLikeStatusHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
     TrackMusicVideoLoadHandle self,
     SseSerializer serializer,
@@ -5304,6 +5422,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeMutationHandle(
     TrackLikeMutationHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    TrackLikeStatusHandle self,
     SseSerializer serializer,
   );
 
@@ -5747,6 +5872,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_track_like_state(
     TrackLikeState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_track_like_status_failure(
+    TrackLikeStatusFailure self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_track_like_status_value(
+    TrackLikeStatusValue self,
     SseSerializer serializer,
   );
 
@@ -6439,6 +6576,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_track_like_status_failure(
+    TrackLikeStatusFailure? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_track_like_status_value(
+    TrackLikeStatusValue? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_track_music_video_load_failure(
     TrackMusicVideoLoadFailure? self,
     SseSerializer serializer,
@@ -7080,6 +7229,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_track_like_state(
     TrackLikeState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_track_like_status_failure(
+    TrackLikeStatusFailure self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_track_like_status_result(
+    TrackLikeStatusResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_track_like_status_value(
+    TrackLikeStatusValue self,
     SseSerializer serializer,
   );
 
@@ -7733,6 +7900,22 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackMusicVideoLoadHandle(
     int ptr,
   ) => wasmModule
@@ -8138,6 +8321,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeMutationHandle(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTrackLikeStatusHandle(
     int ptr,
   );
 

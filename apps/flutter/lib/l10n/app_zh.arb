@@ -955,6 +955,7 @@
   "libraryChoosePlaylist": "选择歌单",
   "libraryLikeTrack": "喜欢",
   "libraryUnlikeTrack": "取消喜欢",
+  "libraryTrackLikeConfirming": "正在确认收藏状态……",
   "libraryFavoriteAlbum": "收藏专辑",
   "libraryUnfavoriteAlbum": "取消收藏专辑",
   "libraryMutationSuccess": "音乐库已更新。",

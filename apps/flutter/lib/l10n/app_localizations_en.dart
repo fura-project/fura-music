@@ -3602,6 +3602,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryUnlikeTrack => 'Unlike';
 
   @override
+  String get libraryTrackLikeConfirming => 'Confirming favorite status…';
+
+  @override
   String get libraryFavoriteAlbum => 'Favorite album';
 
   @override

@@ -374,6 +374,36 @@ impl Credential {
         )
     }
 
+    /// Reconstructs the write-only compatibility cookie header using only
+    /// Provider-owned material already captured in this credential. Never
+    /// fabricates browser-only cookies (`skey`/`p_skey`).
+    pub(crate) fn musicu_extended_cookie_header(&self) -> String {
+        let mut header = self.musicu_cookie_header();
+        if let Some(encrypted_uin) = self.safe_encrypted_uin_cookie_value() {
+            header.push_str(" euin=");
+            header.push_str(encrypted_uin);
+            header.push(';');
+        }
+        header
+    }
+
+    pub(crate) fn musicu_cookie_field_names(&self, extended: bool) -> Vec<&'static str> {
+        let mut names = vec!["uin", "qqmusic_key", "qm_keyst", "tmeLoginType"];
+        if self.login_type() == LoginType::WECHAT {
+            names.push("wxuin");
+        }
+        if extended && self.safe_encrypted_uin_cookie_value().is_some() {
+            names.push("euin");
+        }
+        names
+    }
+
+    fn safe_encrypted_uin_cookie_value(&self) -> Option<&str> {
+        self.session_secrets
+            .encrypted_uin()
+            .filter(|value| !value.is_empty() && value.bytes().all(is_cookie_octet))
+    }
+
     /// Serializes the credential for a platform secure-storage adapter.
     ///
     /// The returned bytes contain secrets. They must never be logged, cached,

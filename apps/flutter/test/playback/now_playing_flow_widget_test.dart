@@ -538,6 +538,122 @@ void main() {
     },
   );
 
+  testWidgets(
+    'direct-status Heart works without bound Liked Songs playlist, retries targeted lookup, and renders confirming state',
+    (tester) async {
+      const track = PlaylistTrackSummary(
+        providerId: 'qq-music',
+        opaqueId: 'track:41001:0:directWidgetMid:fileMid',
+        title: 'Direct heart track',
+        artistNames: ['Artist'],
+      );
+      final initialDirect = Completer<TrackLikeStatusResult>();
+      final retryDirect = Completer<TrackLikeStatusResult>();
+      final confirmingReadback = Completer<TrackLikeStatusResult>();
+      final directGateway = _WidgetDirectStatusGateway([
+        _WidgetPendingDirectStatusOp(initialDirect),
+        _WidgetPendingDirectStatusOp(retryDirect),
+        _WidgetPendingDirectStatusOp(confirmingReadback),
+      ]);
+      final playlistGateway = _LikeMembershipGateway(const []);
+      final writeGateway = _WidgetConfigurableLikeMutationGateway(
+        const TrackLikeMutationResult(
+          failure: TrackLikeMutationFailure.networkOutcomeUnknown,
+        ),
+      );
+      final mutations = LibraryMutationCoordinator(
+        providerId: 'qq-music',
+        trackLikeGateway: writeGateway,
+      );
+      // Deliberately do NOT bind Liked Songs playlist (simulates UserLibrary failure / preload absent).
+      final likes = TrackLikePresentationController(
+        providerId: 'qq-music',
+        enabled: true,
+        playlistGateway: playlistGateway,
+        mutations: mutations,
+        directStatusGateway: directGateway,
+      );
+      final audio = _FakeAudioEngine([_FakeAudioSession()]);
+      final playback = TrackPlaybackController(
+        _FakeMediaGateway([_ImmediateMediaOperation(_success('direct-heart'))]),
+        ForegroundPlaybackController(audio),
+      );
+      final queue = QueuePlaybackController(_WidgetQueueGateway(), playback);
+      addTearDown(() {
+        likes.dispose();
+        mutations.dispose();
+        queue.dispose();
+      });
+      await queue.replaceAndPlay(const [track], 0);
+
+      await tester.pumpWidget(
+        TrackLikeActionScope(
+          controller: likes,
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: MusicMaterialTheme.light(),
+            home: Scaffold(
+              body: NowPlayingBar.expanded(
+                controller: queue,
+                onSignInAgain: () {},
+                qualityPreference: AppPlaybackQualityPreference.standard,
+                onQualityPreferenceChanged: (_) async {},
+                lyricAuxiliaryMode: LyricAuxiliaryMode.auto,
+                onLyricAuxiliaryModeChanged: (_) async => true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final heart = find.byKey(const ValueKey('now-playing-track-like'));
+      expect(heart, findsOneWidget);
+      expect(playlistGateway.requestCount, 0);
+      expect(directGateway.requests, [('qq-music', track.opaqueId, false)]);
+      expect(tester.widget<IconButton>(heart).onPressed, isNull);
+
+      // First direct lookup fails transiently -> unknown -> tap triggers targeted retryResolve (bypassCache: true).
+      initialDirect.complete(
+        const TrackLikeStatusResult(failure: TrackLikeStatusFailure.network),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(heart).tooltip, 'Try again');
+      await tester.tap(heart);
+      await tester.pump();
+      expect(writeGateway.runCount, 0);
+      expect(playlistGateway.requestCount, 0);
+      expect(directGateway.requests.last, ('qq-music', track.opaqueId, true));
+
+      // Retry resolves notLiked -> tap triggers write -> outcomeUnknown enters confirming state!
+      retryDirect.complete(
+        const TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(heart).isSelected, isFalse);
+
+      await tester.tap(heart);
+      await tester.pump();
+      expect(writeGateway.runCount, 1);
+      expect(
+        tester.widget<IconButton>(heart).tooltip,
+        'Confirming favorite status…',
+      );
+      expect(tester.widget<IconButton>(heart).onPressed, isNull);
+
+      // Confirming readback resolves liked -> Heart syncs without any Liked Songs scan!
+      confirmingReadback.complete(
+        const TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(heart).isSelected, isTrue);
+      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      expect(playlistGateway.requestCount, 0);
+    },
+  );
+
   test('playback SnackBar margins bound compact and desktop surfaces', () {
     for (final width in [320.0, 360.0, 390.0]) {
       final margin = playbackSnackBarMargin(
@@ -4939,5 +5055,65 @@ class _LikeMutationOperation implements TrackLikeMutationOperation {
   Future<TrackLikeMutationResult> run() async {
     owner.runCount += 1;
     return TrackLikeMutationResult(confirmedState: desiredState);
+  }
+}
+
+class _WidgetDirectStatusGateway implements TrackLikeStatusGateway {
+  _WidgetDirectStatusGateway(this.operations);
+
+  final List<TrackLikeStatusOperation> operations;
+  final List<(String, String, bool)> requests = [];
+  int _next = 0;
+
+  @override
+  TrackLikeStatusOperation beginLookup({
+    required String providerId,
+    required String opaqueTrackId,
+    bool bypassCache = false,
+  }) {
+    requests.add((providerId, opaqueTrackId, bypassCache));
+    return operations[_next++];
+  }
+}
+
+class _WidgetPendingDirectStatusOp implements TrackLikeStatusOperation {
+  const _WidgetPendingDirectStatusOp(this.completer);
+
+  final Completer<TrackLikeStatusResult> completer;
+
+  @override
+  bool cancel() => true;
+
+  @override
+  Future<TrackLikeStatusResult> run() => completer.future;
+}
+
+class _WidgetConfigurableLikeMutationGateway implements TrackLikeGateway {
+  _WidgetConfigurableLikeMutationGateway(this.result);
+
+  final TrackLikeMutationResult result;
+  int runCount = 0;
+
+  @override
+  TrackLikeMutationOperation beginMutation({
+    required String providerId,
+    required String opaqueTrackId,
+    required TrackLikeState desiredState,
+  }) => _WidgetConfigurableLikeMutationOperation(this);
+}
+
+class _WidgetConfigurableLikeMutationOperation
+    implements TrackLikeMutationOperation {
+  const _WidgetConfigurableLikeMutationOperation(this.owner);
+
+  final _WidgetConfigurableLikeMutationGateway owner;
+
+  @override
+  bool cancel() => true;
+
+  @override
+  Future<TrackLikeMutationResult> run() async {
+    owner.runCount += 1;
+    return owner.result;
   }
 }

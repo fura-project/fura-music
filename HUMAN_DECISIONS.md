@@ -815,3 +815,69 @@ database/FTS/new dependency, KuGou or Direct Track Like Status production
 promotion, playback stack or Linux MPRIS regression, or unauthorized live
 account access. See
 [the convergence research archive](docs/research/collection-loading-search-convergence-2026-11-25.md).
+
+## HD-039 — QQ Music Direct Track Like Status production promotion and favorite write compatibility boundary
+
+**Status:** Accepted by explicit Human instruction on 2026-11-29.
+
+**Decision:** Supersede the `RESEARCH_ONLY` freeze recorded in
+[the 2026-11-20 resolver study](docs/research/qqmusic-track-like-resolver-2026-11-20.md)
+and HD-038's exclusion solely for QQ Music single-track Heart resolution and
+favorite mutation verification:
+
+1. **Direct Track Like Status production promotion (Workstream A):**
+   - Promote `music.musicasset.SongFavRead / IsSongFanByMid` from
+     research-only into QQ Provider production for latency-sensitive Heart
+     resolution and post-mutation readback, keeping it a Provider-private
+     capability exposed to Flutter only through one minimal, cancellable,
+     single-use Bridge handle (`TrackLikeStatusHandle`).
+   - Production Heart resolution follows strict precedence:
+     `confirmed mutation override -> warm exact snapshot hit -> bounded direct status`,
+     decoupling Heart availability and foreground latency from full Liked Songs
+     pagination and unrelated `UserLibraryController` failures while preserving
+     the complete exact Liked Songs snapshot for the Liked Songs page, zero-HTTP
+     warm hits, and historical numeric-only membership.
+   - Direct status caches remain strictly in-memory, session-generation-scoped,
+     bounded (`512` entries, conservative `120s` TTL), single-flight per target,
+     cleared on logout or account replacement, never persisted to disk, and
+     never interpret missing keys, non-booleans, malformed responses, or
+     upstream errors as `notLiked`. Same-generation authoritative disagreement
+     between direct status and a complete exact snapshot blocks as `unknown`
+     with a secret-safe conflict diagnostic rather than last-write-wins.
+   - `IsSongFanById` remains offline/research-only until independently verified
+     with bounded live evidence and is not wired into production authority.
+2. **Favorite write compatibility profiles and 9-step mutation state machine (Workstream B):**
+   - Every QQ single-track favorite mutation executes a strict 9-step state
+     machine: fresh preflight `IsSongFanByMid` read -> zero-write no-op if
+     already desired (or abort before write if unknown/failed) -> verify
+     exact `(songId, songType)` and unchanged account generation and evict
+     pre-write cache -> send at most **one** `dirId = 201` write with zero
+     automatic write retry and zero automatic profile rotation -> mandatory
+     post-write `IsSongFanByMid` readback before reporting confirmed,
+     rejected, or `outcomeUnknown`.
+   - Write-only compatibility profiles (`C0` baseline signed Web, `C1`
+     write-only browser User-Agent, `C2` normalized `tid: 0` / `bFmtUtf8: true`,
+     `C3` Provider-owned captured `euin` cookie without fabricating browser
+     cookies, `C4` modern `ct = "11"` / `cv = 13020508` write profile) are
+     strictly scoped to Liked Songs (`dirId = 201`) writes. Global
+     `QqProtocolProfile::Web.user_agent()`, non-favorite endpoints, and TLS
+     boundaries remain untouched.
+   - Non-auth codes `80105` (write rejection) and `2000` (signature required)
+     and rate-limit code `2001` / HTTP `429` never clear login credentials;
+     `80105` triggers direct readback and emits only secret-safe structural
+     diagnostics.
+   - Official-web WebView favorite fallback remains deferred and is not
+     promoted as a primary solution.
+3. **True live completion gate:**
+   - Offline tests and deterministic validation establish local Core, Bridge,
+     and Flutter invariants, not real QQ cloud acceptance. Full QQ Track
+     Favorite production acceptance requires a Human-operated reversible live
+     roundtrip (`notLiked -> AddSonglist -> liked readback -> DelSonglist -> notLiked readback`)
+     against a real QQ session plus real UI Heart synchronization.
+
+**Preserved boundaries:** HD-036 licensing/safety boundaries (GPL reference
+repositories used only as wire/behavioral evidence; no credential theft,
+entitlement bypass, risk-control evasion, or secret logging), NetEase
+isolation, full Liked Songs snapshot authority, and playback/MPRIS/Radar/
+collection-search boundaries remain untouched. See
+[the 2026-11-29 production promotion and write compatibility audit](docs/research/qqmusic-track-like-production-2026-11-29.md).

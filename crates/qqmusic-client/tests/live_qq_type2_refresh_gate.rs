@@ -7,9 +7,11 @@ use std::time::Duration;
 use qqmusic_client::{
     Credential, CredentialRefreshError, CredentialVerificationError, HttpRequest, HttpResponse,
     HttpTransport, LoginCredentialError, QqMusicClient, QqQrError, QqQrPollResult,
-    QrImageMediaType, ReqwestTransport, ReqwestTransportError,
+    QqTrackLikeWriteProfile, QrImageMediaType, ReqwestTransport, ReqwestTransportError,
 };
 
+#[path = "support/track_favorite_roundtrip_gate.rs"]
+mod track_favorite_roundtrip_gate;
 #[cfg(feature = "track-like-status-research")]
 #[path = "support/track_like_status_gate.rs"]
 mod track_like_status_gate;
@@ -590,6 +592,56 @@ async fn bounded_disposable_qq_track_like_true_gate() {
     eprintln!(
         "FURA_QQ_TRACK_LIKE_TRUE_GATE login_type=2 result={}",
         if passed { "PASS" } else { "BLOCKED" }
+    );
+}
+
+/// Human-operated, disposable QQ Type 2 reversible Track Favorite live gate.
+///
+/// Requires `FURA_QQ_TRACK_FAVORITE_LIVE_GATE=1` and a private transient
+/// `FURA_QQ_TRACK_FAVORITE_QR_PATH`. Optional `FURA_QQ_TRACK_FAVORITE_PROFILE`
+/// selects one explicit compatibility profile (`c0`..`c4`, default `c0`).
+/// Sends at most one AddSonglist and one DelSonglist with direct readback after
+/// each write; never retries writes and never logs identity or secrets.
+#[tokio::test]
+#[ignore = "Human-operated disposable QQ Type 2 reversible Track Favorite live gate"]
+async fn bounded_disposable_qq_track_favorite_roundtrip_gate() {
+    const GATE: &str = "FURA_QQ_TRACK_FAVORITE_LIVE_GATE";
+    if !cfg!(debug_assertions) || std::env::var(GATE).as_deref() != Ok("1") {
+        eprintln!("{GATE} result=NOT_RUN reason=debug_and_explicit_opt_in_required");
+        return;
+    }
+    let profile = match std::env::var("FURA_QQ_TRACK_FAVORITE_PROFILE") {
+        Ok(value) => {
+            let Some(parsed) = QqTrackLikeWriteProfile::from_env_id(&value) else {
+                eprintln!("{GATE} result=NOT_RUN reason=invalid_profile_id");
+                return;
+            };
+            parsed
+        }
+        Err(_) => QqTrackLikeWriteProfile::PRODUCTION_ACTIVE,
+    };
+    let Some((transport, credential)) =
+        disposable_qq_session(GATE, "FURA_QQ_TRACK_FAVORITE_QR_PATH").await
+    else {
+        return;
+    };
+    let client = QqMusicClient::new(transport);
+    if client.verify_credential(&credential).await.is_err() {
+        eprintln!("{GATE} login_type=2 phase=account_verification result=BLOCKED");
+        return;
+    }
+    let summary =
+        track_favorite_roundtrip_gate::run_reversible_roundtrip(&client, &credential, profile)
+            .await;
+    eprintln!(
+        "{GATE} login_type=2 profile={} LIVE_ADD={} LIVE_ADD_READBACK={} LIVE_REMOVE={} LIVE_REMOVE_READBACK={} INITIAL_STATE_RESTORED={} result={}",
+        profile.id(),
+        summary.live_add,
+        summary.live_add_readback,
+        summary.live_remove,
+        summary.live_remove_readback,
+        summary.initial_state_restored,
+        if summary.passed() { "PASS" } else { "BLOCKED" }
     );
 }
 

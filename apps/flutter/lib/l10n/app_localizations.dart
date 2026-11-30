@@ -5799,6 +5799,12 @@ abstract class AppLocalizations {
   /// **'Unlike'**
   String get libraryUnlikeTrack;
 
+  /// Tooltip shown on the Heart control while direct status readback confirms an unknown remote favorite outcome.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirming favorite status…'**
+  String get libraryTrackLikeConfirming;
+
   /// No description provided for @libraryFavoriteAlbum.
   ///
   /// In en, this message translates to:

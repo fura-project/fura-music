@@ -1232,6 +1232,10 @@
   "libraryChoosePlaylist": "Choose a playlist",
   "libraryLikeTrack": "Like",
   "libraryUnlikeTrack": "Unlike",
+  "libraryTrackLikeConfirming": "Confirming favorite status…",
+  "@libraryTrackLikeConfirming": {
+    "description": "Tooltip shown on the Heart control while direct status readback confirms an unknown remote favorite outcome."
+  },
   "libraryFavoriteAlbum": "Favorite album",
   "libraryUnfavoriteAlbum": "Unfavorite album",
   "libraryMutationSuccess": "Your library was updated.",

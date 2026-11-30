@@ -6,15 +6,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::credential::is_credential_rejection_code;
+use crate::protocol_strategy::is_musicu_rate_limited_code;
 use crate::{Credential, HttpRequest, HttpTransport, QqMusicClient};
 
 const MUSICU_URL: &str = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A deliberately small Fura research bound, not a claimed QQ protocol limit.
-/// Current community code accepts larger batches, but the live gate for this
-/// candidate is authorized to exercise only one MID and one small batch.
+/// Conservative Fura batch bound for bounded per-track Heart queries and
+/// post-mutation readback. Not a claimed QQ protocol maximum.
 pub const MAX_TRACK_LIKE_STATUS_BATCH_SIZE: usize = 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,6 +79,12 @@ pub enum QqMusicTrackLikeStatusError<E> {
     DuplicateSongMid {
         index: usize,
     },
+    InvalidSongId {
+        index: usize,
+    },
+    DuplicateSongId {
+        index: usize,
+    },
     Serialize,
     Transport(E),
     HttpStatus(u16),
@@ -111,6 +117,14 @@ impl<E> fmt::Debug for QqMusicTrackLikeStatusError<E> {
                 .finish(),
             Self::DuplicateSongMid { index } => formatter
                 .debug_struct("DuplicateSongMid")
+                .field("index", index)
+                .finish(),
+            Self::InvalidSongId { index } => formatter
+                .debug_struct("InvalidSongId")
+                .field("index", index)
+                .finish(),
+            Self::DuplicateSongId { index } => formatter
+                .debug_struct("DuplicateSongId")
                 .field("index", index)
                 .finish(),
             Self::Serialize => formatter.write_str("Serialize"),
@@ -151,6 +165,12 @@ impl<E> fmt::Display for QqMusicTrackLikeStatusError<E> {
             }
             Self::DuplicateSongMid { index } => {
                 write!(formatter, "Track-like status MID {index} is duplicated")
+            }
+            Self::InvalidSongId { index } => {
+                write!(formatter, "Track-like status song ID {index} is invalid")
+            }
+            Self::DuplicateSongId { index } => {
+                write!(formatter, "Track-like status song ID {index} is duplicated")
             }
             Self::Serialize => formatter.write_str("could not serialize Track-like status request"),
             Self::Transport(_) => formatter.write_str("QQ Music Track-like status request failed"),
@@ -206,14 +226,18 @@ impl<T> QqMusicClient<T>
 where
     T: HttpTransport,
 {
-    /// Research candidate for QQ's per-MID liked-state read. This method is
-    /// intentionally not wired into the Provider or Flutter production path.
-    /// Individual missing/non-boolean entries map to `Unknown`, never false.
+    /// Direct per-MID liked-state read (`music.musicasset.SongFavRead` /
+    /// `IsSongFanByMid`) promoted for latency-sensitive per-track Heart
+    /// resolution and post-mutation readback.
+    ///
+    /// Individual missing or non-boolean entries map to `Unknown`, never
+    /// `NotLiked`. Does not replace the complete Liked Songs snapshot.
     ///
     /// # Errors
     ///
     /// Rejects invalid or duplicate MIDs before transport and keeps HTTP,
-    /// credential, upstream, transport, and envelope failures distinct.
+    /// rate-limit, credential, upstream, transport, and envelope failures
+    /// distinct.
     pub async fn track_like_statuses(
         &self,
         credential: &Credential,
@@ -232,7 +256,8 @@ where
                     .header("Cookie", credential.musicu_cookie_header())
                     .body(body)
                     .response_body_limit(MAX_RESPONSE_BYTES)
-                    .timeout(REQUEST_TIMEOUT),
+                    .timeout(REQUEST_TIMEOUT)
+                    .follow_redirects(false),
             )
             .await
             .map_err(QqMusicTrackLikeStatusError::Transport)?;
@@ -245,6 +270,52 @@ where
         let envelope: TrackLikeStatusResponse = serde_json::from_slice(response.body())
             .map_err(|_| QqMusicTrackLikeStatusError::InvalidJson)?;
         map_response(envelope, song_mids)
+    }
+
+    /// Research-only numeric-ID direct status candidate (`IsSongFanById`).
+    ///
+    /// Strictly excluded from production authority until bounded live read-only
+    /// evidence proves upstream acceptance and semantics.
+    ///
+    /// # Errors
+    ///
+    /// Rejects zero or duplicate numeric song IDs before transport and applies
+    /// the same fail-closed envelope/boolean validation as `IsSongFanByMid`.
+    #[cfg(any(test, feature = "track-like-status-research"))]
+    pub async fn track_like_statuses_by_id_research(
+        &self,
+        credential: &Credential,
+        song_ids: &[u64],
+    ) -> Result<QqMusicTrackLikeStatusBatch, QqMusicTrackLikeStatusError<T::Error>> {
+        validate_song_ids::<T::Error>(song_ids)?;
+        let body = serde_json::to_vec(&TrackLikeStatusByIdRequest::new(credential, song_ids))
+            .map_err(|_| QqMusicTrackLikeStatusError::Serialize)?;
+        let response = self
+            .transport()
+            .execute(
+                HttpRequest::post(MUSICU_URL)
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "https://y.qq.com")
+                    .header("Referer", crate::profile::QqProtocolProfile::Web.referer())
+                    .header("Cookie", credential.musicu_cookie_header())
+                    .body(body)
+                    .response_body_limit(MAX_RESPONSE_BYTES)
+                    .timeout(REQUEST_TIMEOUT)
+                    .follow_redirects(false),
+            )
+            .await
+            .map_err(QqMusicTrackLikeStatusError::Transport)?;
+        if response.status() == 429 {
+            return Err(QqMusicTrackLikeStatusError::RateLimited);
+        }
+        if !(200..300).contains(&response.status()) {
+            return Err(QqMusicTrackLikeStatusError::HttpStatus(response.status()));
+        }
+        let envelope: TrackLikeStatusResponse = serde_json::from_slice(response.body())
+            .map_err(|_| QqMusicTrackLikeStatusError::InvalidJson)?;
+        let id_keys: Vec<String> = song_ids.iter().map(u64::to_string).collect();
+        let key_refs: Vec<&str> = id_keys.iter().map(String::as_str).collect();
+        map_response(envelope, &key_refs)
     }
 }
 
@@ -264,6 +335,25 @@ fn validate_song_mids<E>(song_mids: &[&str]) -> Result<(), QqMusicTrackLikeStatu
         }
         if !seen.insert(*song_mid) {
             return Err(QqMusicTrackLikeStatusError::DuplicateSongMid { index });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "track-like-status-research"))]
+fn validate_song_ids<E>(song_ids: &[u64]) -> Result<(), QqMusicTrackLikeStatusError<E>> {
+    if !(1..=MAX_TRACK_LIKE_STATUS_BATCH_SIZE).contains(&song_ids.len()) {
+        return Err(QqMusicTrackLikeStatusError::InvalidBatchSize {
+            size: song_ids.len(),
+        });
+    }
+    let mut seen = HashSet::with_capacity(song_ids.len());
+    for (index, song_id) in song_ids.iter().enumerate() {
+        if *song_id == 0 {
+            return Err(QqMusicTrackLikeStatusError::InvalidSongId { index });
+        }
+        if !seen.insert(*song_id) {
+            return Err(QqMusicTrackLikeStatusError::DuplicateSongId { index });
         }
     }
     Ok(())
@@ -341,6 +431,56 @@ struct TrackLikeStatusParam<'a> {
     song_mids: &'a [&'a str],
 }
 
+#[cfg(any(test, feature = "track-like-status-research"))]
+#[derive(Serialize)]
+struct TrackLikeStatusByIdRequest<'a> {
+    comm: TrackLikeStatusComm<'a>,
+    #[serde(rename = "music.musicasset.SongFavRead")]
+    request: TrackLikeStatusByIdRpc<'a>,
+}
+
+#[cfg(any(test, feature = "track-like-status-research"))]
+impl<'a> TrackLikeStatusByIdRequest<'a> {
+    fn new(credential: &'a Credential, song_ids: &'a [u64]) -> Self {
+        Self {
+            comm: TrackLikeStatusComm {
+                cv: crate::profile::WEB_MODERN_VERSION,
+                version: crate::profile::WEB_MODERN_VERSION,
+                client_type: crate::profile::WEB_MODERN_TYPE,
+                app_id: crate::profile::WEB_APP_ID,
+                format: "json",
+                input_charset: "utf-8",
+                output_charset: "utf-8",
+                user_id: credential.music_id(),
+                account_id: credential.music_id(),
+                auth_key: credential.music_key(),
+                login_type: credential.login_type().value(),
+                login_uin: credential.music_id(),
+            },
+            request: TrackLikeStatusByIdRpc {
+                module: "music.musicasset.SongFavRead",
+                method: "IsSongFanById",
+                param: TrackLikeStatusByIdParam { song_ids },
+            },
+        }
+    }
+}
+
+#[cfg(any(test, feature = "track-like-status-research"))]
+#[derive(Serialize)]
+struct TrackLikeStatusByIdRpc<'a> {
+    module: &'static str,
+    method: &'static str,
+    param: TrackLikeStatusByIdParam<'a>,
+}
+
+#[cfg(any(test, feature = "track-like-status-research"))]
+#[derive(Serialize)]
+struct TrackLikeStatusByIdParam<'a> {
+    #[serde(rename = "v_songId")]
+    song_ids: &'a [u64],
+}
+
 #[derive(Deserialize)]
 struct TrackLikeStatusResponse {
     code: Option<i64>,
@@ -362,7 +502,7 @@ struct TrackLikeStatusData {
 
 fn map_response<E>(
     envelope: TrackLikeStatusResponse,
-    song_mids: &[&str],
+    keys: &[&str],
 ) -> Result<QqMusicTrackLikeStatusBatch, QqMusicTrackLikeStatusError<E>> {
     let global_code = envelope
         .code
@@ -374,6 +514,13 @@ fn map_response<E>(
         .find(|code| *code == 301 || is_credential_rejection_code(*code))
     {
         return Err(QqMusicTrackLikeStatusError::Rejected { code });
+    }
+    if [Some(global_code), result_code]
+        .into_iter()
+        .flatten()
+        .any(is_musicu_rate_limited_code)
+    {
+        return Err(QqMusicTrackLikeStatusError::RateLimited);
     }
     if global_code != 0 {
         return Err(QqMusicTrackLikeStatusError::Upstream {
@@ -400,9 +547,9 @@ fn map_response<E>(
         .statuses
         .ok_or(QqMusicTrackLikeStatusError::MissingStatusMap)?;
     let response_key_count = statuses.len();
-    let statuses = song_mids
+    let statuses = keys
         .iter()
-        .map(|song_mid| match statuses.get(*song_mid) {
+        .map(|key| match statuses.get(*key) {
             Some(Value::Bool(true)) => QqMusicTrackLikeStatus::Liked,
             Some(Value::Bool(false)) => QqMusicTrackLikeStatus::NotLiked,
             Some(_) | None => QqMusicTrackLikeStatus::Unknown,
@@ -448,6 +595,13 @@ mod tests {
             }
         }
 
+        fn raw(status: u16, bytes: Vec<u8>) -> Self {
+            Self {
+                responses: Mutex::new([HttpResponse::new(status, bytes)].into()),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+
         fn requests(&self) -> Vec<HttpRequest> {
             self.requests.lock().expect("request lock").clone()
         }
@@ -482,8 +636,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sends_evidenced_web_request_for_single_and_small_batch() {
+    async fn sends_evidenced_web_request_for_single_true_single_false_and_small_batch() {
         for login_type in [LoginType::WECHAT, LoginType::QQ] {
+            let single_true = QqMusicClient::new(FakeTransport::new(
+                200,
+                &response(&json!({"FixtureMidA1": true})),
+            ));
+            assert_eq!(
+                single_true
+                    .track_like_statuses(&credential(login_type), &["FixtureMidA1"])
+                    .await
+                    .expect("single true")
+                    .statuses(),
+                [QqMusicTrackLikeStatus::Liked]
+            );
+
+            let single_false = QqMusicClient::new(FakeTransport::new(
+                200,
+                &response(&json!({"FixtureMidB2": false})),
+            ));
+            assert_eq!(
+                single_false
+                    .track_like_statuses(&credential(login_type), &["FixtureMidB2"])
+                    .await
+                    .expect("single false")
+                    .statuses(),
+                [QqMusicTrackLikeStatus::NotLiked]
+            );
+
             let client = QqMusicClient::new(FakeTransport::new(
                 200,
                 &response(&json!({"FixtureMidA1": true, "FixtureMidB2": false})),
@@ -506,6 +686,7 @@ mod tests {
             let request = &requests[0];
             assert_eq!(request.method(), HttpMethod::Post);
             assert_eq!(request.url(), "https://u.y.qq.com/cgi-bin/musicu.fcg");
+            assert!(!request.redirects_are_followed());
             assert_eq!(request.max_response_body_bytes(), 256 * 1024);
             assert_eq!(
                 request.request_timeout(),
@@ -548,12 +729,21 @@ mod tests {
     async fn missing_or_non_boolean_entries_are_unknown_not_not_liked() {
         let client = QqMusicClient::new(FakeTransport::new(
             200,
-            &response(&json!({"FixtureMidA1": "false"})),
+            &response(&json!({
+                "FixtureMidA1": "false",
+                "FixtureMidC3": 0,
+                "FixtureMidD4": null
+            })),
         ));
         let result = client
             .track_like_statuses(
                 &credential(LoginType::QQ),
-                &["FixtureMidA1", "FixtureMidB2"],
+                &[
+                    "FixtureMidA1",
+                    "FixtureMidB2",
+                    "FixtureMidC3",
+                    "FixtureMidD4",
+                ],
             )
             .await
             .expect("partial status response");
@@ -561,10 +751,12 @@ mod tests {
             result.statuses(),
             [
                 QqMusicTrackLikeStatus::Unknown,
-                QqMusicTrackLikeStatus::Unknown
+                QqMusicTrackLikeStatus::Unknown,
+                QqMusicTrackLikeStatus::Unknown,
+                QqMusicTrackLikeStatus::Unknown,
             ]
         );
-        assert_eq!(result.response_key_count(), 1);
+        assert_eq!(result.response_key_count(), 3);
     }
 
     #[tokio::test]
@@ -598,10 +790,34 @@ mod tests {
             (
                 200,
                 json!({
+                    "code": 2001,
+                    "music.musicasset.SongFavRead": {"code": 0, "data": {"m_fan": {}}}
+                }),
+                QqMusicTrackLikeStatusError::RateLimited,
+            ),
+            (
+                200,
+                json!({
+                    "code": 0,
+                    "music.musicasset.SongFavRead": {"code": 2001, "data": {"m_fan": {}}}
+                }),
+                QqMusicTrackLikeStatusError::RateLimited,
+            ),
+            (
+                200,
+                json!({
                     "code": 0,
                     "music.musicasset.SongFavRead": {"code": 301, "data": {"m_fan": {}}}
                 }),
                 QqMusicTrackLikeStatusError::Rejected { code: 301 },
+            ),
+            (
+                200,
+                json!({
+                    "code": 0,
+                    "music.musicasset.SongFavRead": {"code": 1000, "data": {"m_fan": {}}}
+                }),
+                QqMusicTrackLikeStatusError::Rejected { code: 1000 },
             ),
             (
                 200,
@@ -622,6 +838,11 @@ mod tests {
                 }),
                 QqMusicTrackLikeStatusError::MissingStatusMap,
             ),
+            (
+                503,
+                response(&json!({})),
+                QqMusicTrackLikeStatusError::HttpStatus(503),
+            ),
         ];
         for (status, fixture, expected) in cases {
             let client = QqMusicClient::new(FakeTransport::new(status, &fixture));
@@ -632,6 +853,61 @@ mod tests {
                 Err(expected)
             );
             assert_eq!(client.transport().requests().len(), 1);
+        }
+
+        let malformed = QqMusicClient::new(FakeTransport::raw(200, b"{not-json".to_vec()));
+        assert_eq!(
+            malformed
+                .track_like_statuses(&credential(LoginType::QQ), &["FixtureMidA1"])
+                .await,
+            Err(QqMusicTrackLikeStatusError::InvalidJson)
+        );
+    }
+
+    #[tokio::test]
+    async fn research_only_by_id_parser_validates_inputs_and_fails_closed() {
+        let client = QqMusicClient::new(FakeTransport::new(
+            200,
+            &response(&json!({"41001": true, "41002": false, "41003": "false"})),
+        ));
+        let batch = client
+            .track_like_statuses_by_id_research(
+                &credential(LoginType::QQ),
+                &[41_001, 41_002, 41_003, 41_004],
+            )
+            .await
+            .expect("by-id fixture");
+        assert_eq!(
+            batch.statuses(),
+            [
+                QqMusicTrackLikeStatus::Liked,
+                QqMusicTrackLikeStatus::NotLiked,
+                QqMusicTrackLikeStatus::Unknown,
+                QqMusicTrackLikeStatus::Unknown,
+            ]
+        );
+        let requests = client.transport().requests();
+        assert_eq!(requests.len(), 1);
+        let body: Value =
+            serde_json::from_slice(requests[0].body_bytes().expect("by-id body")).expect("json");
+        assert_eq!(
+            body["music.musicasset.SongFavRead"]["method"],
+            "IsSongFanById"
+        );
+        assert_eq!(
+            body["music.musicasset.SongFavRead"]["param"]["v_songId"],
+            json!([41_001, 41_002, 41_003, 41_004])
+        );
+
+        for invalid in [vec![], vec![0], vec![41_001, 41_001]] {
+            let reject_client = QqMusicClient::new(FakeTransport::new(200, &response(&json!({}))));
+            assert!(
+                reject_client
+                    .track_like_statuses_by_id_research(&credential(LoginType::QQ), &invalid)
+                    .await
+                    .is_err()
+            );
+            assert!(reject_client.transport().requests().is_empty());
         }
     }
 }

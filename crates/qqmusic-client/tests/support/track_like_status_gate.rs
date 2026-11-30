@@ -72,7 +72,9 @@ fn report_error<E>(phase: &str, error: &QqMusicTrackLikeStatusError<E>) {
         ),
         QqMusicTrackLikeStatusError::InvalidBatchSize { .. }
         | QqMusicTrackLikeStatusError::InvalidSongMid { .. }
-        | QqMusicTrackLikeStatusError::DuplicateSongMid { .. } => eprintln!(
+        | QqMusicTrackLikeStatusError::DuplicateSongMid { .. }
+        | QqMusicTrackLikeStatusError::InvalidSongId { .. }
+        | QqMusicTrackLikeStatusError::DuplicateSongId { .. } => eprintln!(
             "FURA_QQ_TRACK_LIKE_STATUS_GATE phase={phase} request_sent=false http_status=not_sent global_code=none subrequest_code=none failure=local_preflight"
         ),
         QqMusicTrackLikeStatusError::Serialize => eprintln!(

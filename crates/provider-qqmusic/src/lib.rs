@@ -61,12 +61,15 @@ use qqmusic_client::{
     QqMusicRecentPlaysSnapshot, QqMusicRecentTrackSummary, QqMusicRecommendedPlaylist,
     QqMusicRecommendedPlaylistsError, QqMusicRelatedTracksError, QqMusicSearchError,
     QqMusicTimedLyricLine, QqMusicTrackComment, QqMusicTrackCommentsError, QqMusicTrackDetailError,
-    QqMusicTrackLikeState, QqMusicTrackMusicVideo, QqMusicTrackMusicVideoError,
-    QqMusicTrackSummary, QqQrError, QrImageMediaType, QrLoginChannel,
-    WechatCredentialExchangeError, WechatQrError, WechatQrLoginCancellation,
-    WechatQrLoginCoordinator, WechatQrLoginError, WechatQrLoginProgress, WechatQrLoginSession,
-    export_encrypted_credential_bundle, import_encrypted_credential_bundle,
+    QqMusicTrackLikeState, QqMusicTrackLikeStatusError, QqMusicTrackMusicVideo,
+    QqMusicTrackMusicVideoError, QqMusicTrackSummary, QqQrError, QqTrackLikeWriteDiagnostic,
+    QrImageMediaType, QrLoginChannel, WechatCredentialExchangeError, WechatQrError,
+    WechatQrLoginCancellation, WechatQrLoginCoordinator, WechatQrLoginError, WechatQrLoginProgress,
+    WechatQrLoginSession, export_encrypted_credential_bundle, import_encrypted_credential_bundle,
     validate_credential_refresh_material,
+};
+pub use qqmusic_client::{
+    MAX_TRACK_LIKE_STATUS_BATCH_SIZE, QqMusicTrackLikeStatus, QqTrackLikeWriteProfile,
 };
 
 const FAVORITE_PLAYLIST_PAGE_SIZE: u32 = 100;
@@ -74,6 +77,13 @@ const MAX_FAVORITE_PLAYLIST_PAGES: usize = 10;
 const MEDIA_ROUTE_COMPATIBILITY_CODE: i64 = 104_003;
 const MAX_OMITTED_TRACK_RECOVERY_BUDGET: usize = 3;
 const MAX_OMITTED_TRACK_RECOVERY_CACHE_ENTRIES: usize = 256;
+/// Conservative in-memory TTL for direct `SongFavRead/IsSongFanByMid` status
+/// entries. Long enough to absorb UI rebuilds and track revisits without
+/// persisting remote favorite changes indefinitely or replacing the full
+/// Liked Songs snapshot.
+const DIRECT_TRACK_LIKE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+const MAX_DIRECT_TRACK_LIKE_CACHE_ENTRIES: usize = 512;
+const MAX_DIRECT_TRACK_LIKE_SINGLE_FLIGHT_RETRIES: usize = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QqMusicCredentialRestoreState {
@@ -276,6 +286,239 @@ impl Drop for InFlightOmittedRecoveryGuard<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum QqMusicDirectTrackLikeStatusError {
+    InvalidTrack,
+    AuthenticationRequired,
+    CredentialRejected,
+    RateLimited,
+    Network,
+    ServiceUnavailable,
+    InvalidResponse,
+    Replaced,
+}
+
+impl std::fmt::Display for QqMusicDirectTrackLikeStatusError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidTrack => {
+                formatter.write_str("invalid QQ Music Track identity for direct favorite status")
+            }
+            Self::AuthenticationRequired => {
+                formatter.write_str("QQ Music authentication is required for favorite status")
+            }
+            Self::CredentialRejected => formatter.write_str("QQ Music rejected the credential"),
+            Self::RateLimited => {
+                formatter.write_str("QQ Music rate-limited direct favorite status")
+            }
+            Self::Network => formatter.write_str("QQ Music direct favorite status network failure"),
+            Self::ServiceUnavailable => {
+                formatter.write_str("QQ Music direct favorite status service unavailable")
+            }
+            Self::InvalidResponse => {
+                formatter.write_str("QQ Music returned an invalid direct favorite status response")
+            }
+            Self::Replaced => {
+                formatter.write_str("QQ Music account session changed during favorite status read")
+            }
+        }
+    }
+}
+
+impl std::error::Error for QqMusicDirectTrackLikeStatusError {}
+
+#[derive(Clone, Copy, Debug)]
+struct ConfirmedTrackLikeOverride {
+    liked: bool,
+    sequence: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DirectTrackLikeCacheEntry {
+    liked: bool,
+    valid_until: tokio::time::Instant,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum DirectTrackLikeSignal {
+    Pending,
+    Resolved(Result<QqMusicTrackLikeStatus, QqMusicDirectTrackLikeStatusError>),
+}
+
+type DirectTrackLikeWaiter = tokio::sync::watch::Receiver<DirectTrackLikeSignal>;
+
+enum DirectTrackLikeLookupAction {
+    Cached {
+        status: QqMusicTrackLikeStatus,
+        from_override: bool,
+    },
+    Wait(DirectTrackLikeWaiter),
+    Fetch {
+        sender: tokio::sync::watch::Sender<DirectTrackLikeSignal>,
+        token: u64,
+        mutation_revision: u64,
+    },
+}
+
+#[derive(Default)]
+struct DirectTrackLikeState {
+    generation: u64,
+    override_sequence: u64,
+    mutation_revision: u64,
+    in_flight_sequence: u64,
+    confirmed_overrides: HashMap<String, ConfirmedTrackLikeOverride>,
+    direct_entries: HashMap<String, DirectTrackLikeCacheEntry>,
+    in_flight: HashMap<String, (u64, DirectTrackLikeWaiter)>,
+}
+
+impl std::fmt::Debug for DirectTrackLikeState {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("DirectTrackLikeState")
+            .field("generation", &self.generation)
+            .field("mutation_revision", &self.mutation_revision)
+            .field("confirmed_override_count", &self.confirmed_overrides.len())
+            .field("direct_entry_count", &self.direct_entries.len())
+            .field("in_flight_count", &self.in_flight.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl DirectTrackLikeState {
+    fn reset_if_generation_changed(&mut self, generation: u64) {
+        if self.generation != generation {
+            self.generation = generation;
+            self.override_sequence = 0;
+            self.mutation_revision = 0;
+            self.in_flight_sequence = 0;
+            self.confirmed_overrides.clear();
+            self.direct_entries.clear();
+            self.in_flight.clear();
+        }
+    }
+
+    fn clear(&mut self) {
+        self.override_sequence = 0;
+        self.mutation_revision = 0;
+        self.in_flight_sequence = 0;
+        self.confirmed_overrides.clear();
+        self.direct_entries.clear();
+        self.in_flight.clear();
+    }
+
+    fn lookup_cached(
+        &mut self,
+        now: tokio::time::Instant,
+        song_mid: &str,
+    ) -> Option<(QqMusicTrackLikeStatus, bool)> {
+        if let Some(entry) = self.confirmed_overrides.get(song_mid) {
+            return Some((
+                if entry.liked {
+                    QqMusicTrackLikeStatus::Liked
+                } else {
+                    QqMusicTrackLikeStatus::NotLiked
+                },
+                true,
+            ));
+        }
+        if let Some(entry) = self.direct_entries.get(song_mid).copied() {
+            if entry.valid_until > now {
+                return Some((
+                    if entry.liked {
+                        QqMusicTrackLikeStatus::Liked
+                    } else {
+                        QqMusicTrackLikeStatus::NotLiked
+                    },
+                    false,
+                ));
+            }
+            self.direct_entries.remove(song_mid);
+        }
+        None
+    }
+
+    fn record_direct(&mut self, now: tokio::time::Instant, song_mid: &str, liked: bool) {
+        self.direct_entries
+            .retain(|_, entry| entry.valid_until > now);
+        if self.direct_entries.len() >= MAX_DIRECT_TRACK_LIKE_CACHE_ENTRIES
+            && !self.direct_entries.contains_key(song_mid)
+            && let Some(oldest_key) = self
+                .direct_entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.valid_until)
+                .map(|(key, _)| key.clone())
+        {
+            self.direct_entries.remove(&oldest_key);
+        }
+        self.direct_entries.insert(
+            song_mid.to_owned(),
+            DirectTrackLikeCacheEntry {
+                liked,
+                valid_until: now + DIRECT_TRACK_LIKE_CACHE_TTL,
+            },
+        );
+    }
+
+    fn record_confirmed(&mut self, now: tokio::time::Instant, song_mid: &str, liked: bool) {
+        if self.confirmed_overrides.len() >= MAX_DIRECT_TRACK_LIKE_CACHE_ENTRIES
+            && !self.confirmed_overrides.contains_key(song_mid)
+            && let Some(oldest_key) = self
+                .confirmed_overrides
+                .iter()
+                .min_by_key(|(_, entry)| entry.sequence)
+                .map(|(key, _)| key.clone())
+        {
+            self.confirmed_overrides.remove(&oldest_key);
+        }
+        self.mutation_revision = self.mutation_revision.saturating_add(1);
+        self.override_sequence = self.override_sequence.saturating_add(1);
+        self.in_flight.remove(song_mid);
+        self.confirmed_overrides.insert(
+            song_mid.to_owned(),
+            ConfirmedTrackLikeOverride {
+                liked,
+                sequence: self.override_sequence,
+            },
+        );
+        self.record_direct(now, song_mid, liked);
+    }
+
+    fn evict_target(&mut self, song_mid: &str) {
+        self.mutation_revision = self.mutation_revision.saturating_add(1);
+        self.confirmed_overrides.remove(song_mid);
+        self.direct_entries.remove(song_mid);
+        self.in_flight.remove(song_mid);
+    }
+}
+
+struct InFlightDirectTrackLikeGuard<'a> {
+    state: &'a Mutex<DirectTrackLikeState>,
+    generation: u64,
+    token: u64,
+    song_mid: String,
+    completed: bool,
+}
+
+impl Drop for InFlightDirectTrackLikeGuard<'_> {
+    fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.generation == self.generation
+            && state
+                .in_flight
+                .get(&self.song_mid)
+                .is_some_and(|(active_token, _)| *active_token == self.token)
+        {
+            state.in_flight.remove(&self.song_mid);
+        }
+    }
+}
+
 const QQ_REFRESH_SAFETY_WINDOW_SECONDS: u64 = 5 * 60;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -453,6 +696,7 @@ pub struct QqMusicProvider<T> {
     cdn_dispatch_cache: tokio::sync::Mutex<Option<CdnDispatchCacheEntry>>,
     media_cache: tokio::sync::Mutex<provider_api::MediaResolutionCache>,
     omitted_track_recovery: Mutex<OmittedTrackRecoveryState>,
+    direct_track_like: Mutex<DirectTrackLikeState>,
     refresh_activation: QqRefreshActivation,
     next_refresh_reservation: AtomicU32,
     refresh: Mutex<QqRefreshCoordinatorState>,
@@ -502,6 +746,7 @@ impl<T> QqMusicProvider<T> {
             cdn_dispatch_cache: tokio::sync::Mutex::new(None),
             media_cache: tokio::sync::Mutex::new(provider_api::MediaResolutionCache::default()),
             omitted_track_recovery: Mutex::new(OmittedTrackRecoveryState::default()),
+            direct_track_like: Mutex::new(DirectTrackLikeState::default()),
             refresh_activation: QqRefreshActivation {
                 wechat: wechat_enabled,
                 qq_type_two: qq_type_two_enabled,
@@ -1134,6 +1379,147 @@ impl<T> QqMusicProvider<T> {
         let mut verification = restore_verification_guard(&self.active_restore_verification);
         credential.replace(QqMusicCredentialState::SignedOut);
         *verification = None;
+        drop(verification);
+        drop(credential);
+        self.clear_direct_track_like_state();
+    }
+
+    fn clear_direct_track_like_state(&self) {
+        let mut state = self
+            .direct_track_like
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.clear();
+    }
+
+    fn authenticated_direct_like_credential(
+        &self,
+    ) -> Result<QqCredentialSnapshot, QqMusicDirectTrackLikeStatusError> {
+        credential_guard(&self.credential)
+            .snapshot()
+            .ok_or(QqMusicDirectTrackLikeStatusError::AuthenticationRequired)
+    }
+
+    fn finish_direct_like_await(
+        &self,
+        candidate: &QqCredentialSnapshot,
+        rejected: bool,
+    ) -> Result<(), QqMusicDirectTrackLikeStatusError> {
+        let mut state = credential_guard(&self.credential);
+        let still_current = state.matches_snapshot(candidate);
+        if !still_current {
+            if rejected && self.snapshot_was_just_refreshed(&state, candidate) {
+                return Err(QqMusicDirectTrackLikeStatusError::CredentialRejected);
+            }
+            return Err(QqMusicDirectTrackLikeStatusError::Replaced);
+        }
+        if rejected {
+            session_diagnostic(format_args!(
+                "phase=read_rejection owner=track_like_status action=continuation_required login_type={}",
+                qq_login_type_label(candidate.credential.login_type())
+            ));
+            state.mark_continuation_required(candidate);
+            return Err(QqMusicDirectTrackLikeStatusError::CredentialRejected);
+        }
+        Ok(())
+    }
+
+    fn current_direct_track_like_mutation_revision(&self, generation: u64) -> u64 {
+        let mut state = self
+            .direct_track_like
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.reset_if_generation_changed(generation);
+        state.mutation_revision
+    }
+
+    fn plan_direct_track_like_lookup(
+        &self,
+        generation: u64,
+        song_mid: &str,
+    ) -> DirectTrackLikeLookupAction {
+        let now = tokio::time::Instant::now();
+        let mut state = self
+            .direct_track_like
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.reset_if_generation_changed(generation);
+        if let Some((status, from_override)) = state.lookup_cached(now, song_mid) {
+            return DirectTrackLikeLookupAction::Cached {
+                status,
+                from_override,
+            };
+        }
+        if let Some((_, waiter)) = state.in_flight.get(song_mid) {
+            if waiter.has_changed().is_ok() {
+                return DirectTrackLikeLookupAction::Wait(waiter.clone());
+            }
+            state.in_flight.remove(song_mid);
+        }
+        state.in_flight_sequence = state.in_flight_sequence.saturating_add(1);
+        let token = state.in_flight_sequence;
+        let mutation_revision = state.mutation_revision;
+        let (sender, receiver) = tokio::sync::watch::channel(DirectTrackLikeSignal::Pending);
+        state
+            .in_flight
+            .insert(song_mid.to_owned(), (token, receiver));
+        DirectTrackLikeLookupAction::Fetch {
+            sender,
+            token,
+            mutation_revision,
+        }
+    }
+
+    fn record_direct_track_like_outcome(
+        &self,
+        generation: u64,
+        song_mid: &str,
+        status: QqMusicTrackLikeStatus,
+        is_confirmed_override: bool,
+        bypass_cache: bool,
+        expected_mutation_revision: Option<u64>,
+    ) {
+        let now = tokio::time::Instant::now();
+        let mut state = self
+            .direct_track_like
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.reset_if_generation_changed(generation);
+        if expected_mutation_revision.is_some_and(|expected| state.mutation_revision != expected) {
+            return;
+        }
+        match status {
+            QqMusicTrackLikeStatus::Liked => {
+                if is_confirmed_override {
+                    state.record_confirmed(now, song_mid, true);
+                } else {
+                    if bypass_cache {
+                        state.confirmed_overrides.remove(song_mid);
+                    }
+                    state.record_direct(now, song_mid, true);
+                }
+            }
+            QqMusicTrackLikeStatus::NotLiked => {
+                if is_confirmed_override {
+                    state.record_confirmed(now, song_mid, false);
+                } else {
+                    if bypass_cache {
+                        state.confirmed_overrides.remove(song_mid);
+                    }
+                    state.record_direct(now, song_mid, false);
+                }
+            }
+            QqMusicTrackLikeStatus::Unknown => {}
+        }
+    }
+
+    fn evict_direct_track_like_target(&self, generation: u64, song_mid: &str) {
+        let mut state = self
+            .direct_track_like
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.reset_if_generation_changed(generation);
+        state.evict_target(song_mid);
     }
 
     /// Exports the current credential as a short-lived, versioned secret
@@ -2830,13 +3216,303 @@ where
     }
 }
 
-impl<T> TrackLikeMutationProvider for QqMusicProvider<T>
+impl<T> QqMusicProvider<T>
 where
-    T: HttpTransport + 'static,
+    T: HttpTransport,
 {
-    type Error = LibraryMutationError;
+    /// Resolves one QQ Music Track's liked status using the promoted
+    /// `SongFavRead / IsSongFanByMid` path with generation-scoped bounded
+    /// caching and per-MID single-flight deduplication.
+    ///
+    /// Missing keys, non-booleans, malformed responses, and upstream failures
+    /// never fabricate `NotLiked`. Account replacement or sign-out discards
+    /// stale entries.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed error for invalid Track identities, unauthenticated or
+    /// replaced sessions, credential rejections, rate limits, transport errors,
+    /// upstream failures, or malformed responses.
+    pub async fn direct_track_like_status(
+        &self,
+        track_id: &TrackId,
+        bypass_cache: bool,
+    ) -> Result<QqMusicTrackLikeStatus, QqMusicDirectTrackLikeStatusError> {
+        let identity = parse_track_identity(track_id)
+            .map_err(|()| QqMusicDirectTrackLikeStatusError::InvalidTrack)?;
+        let song_mid = identity.song_mid;
+        let candidate = self.authenticated_direct_like_credential()?;
 
-    async fn set_track_liked(&self, track_id: TrackId, liked: bool) -> Result<(), Self::Error> {
+        if !bypass_cache {
+            for _ in 0..=MAX_DIRECT_TRACK_LIKE_SINGLE_FLIGHT_RETRIES {
+                match self.plan_direct_track_like_lookup(candidate.generation, song_mid) {
+                    DirectTrackLikeLookupAction::Cached {
+                        status,
+                        from_override,
+                    } => {
+                        provider_diagnostic(format_args!(
+                            "operation=track_like_status phase=resolve cache=hit \
+                             source={} single_flight_join=false network_requests=0 outcome={}",
+                            if from_override { "override" } else { "direct" },
+                            direct_status_label(status),
+                        ));
+                        return Ok(status);
+                    }
+                    DirectTrackLikeLookupAction::Wait(mut receiver) => {
+                        let signal = {
+                            let current = *receiver.borrow();
+                            match current {
+                                DirectTrackLikeSignal::Pending => {
+                                    if receiver.changed().await.is_ok() {
+                                        Some(*receiver.borrow())
+                                    } else {
+                                        None
+                                    }
+                                }
+                                resolved @ DirectTrackLikeSignal::Resolved(_) => Some(resolved),
+                            }
+                        };
+                        self.finish_direct_like_await(&candidate, false)?;
+                        if let Some(DirectTrackLikeSignal::Resolved(outcome)) = signal {
+                            provider_diagnostic(format_args!(
+                                "operation=track_like_status phase=resolve cache=miss \
+                                 single_flight_join=true network_requests=0 outcome={}",
+                                direct_outcome_label(outcome),
+                            ));
+                            return outcome;
+                        }
+                    }
+                    DirectTrackLikeLookupAction::Fetch {
+                        sender,
+                        token,
+                        mutation_revision,
+                    } => {
+                        return self
+                            .fetch_direct_track_like_status(
+                                &candidate,
+                                song_mid,
+                                Some((sender, token)),
+                                false,
+                                mutation_revision,
+                            )
+                            .await;
+                    }
+                }
+            }
+        }
+
+        let start_mutation_revision =
+            self.current_direct_track_like_mutation_revision(candidate.generation);
+        self.fetch_direct_track_like_status(
+            &candidate,
+            song_mid,
+            None,
+            bypass_cache,
+            start_mutation_revision,
+        )
+        .await
+    }
+
+    /// Resolves up to `MAX_TRACK_LIKE_STATUS_BATCH_SIZE` unique QQ Music Tracks
+    /// via `SongFavRead / IsSongFanByMid`, reusing valid generation-scoped
+    /// cache entries when `!bypass_cache`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects empty, oversized, non-QQ, invalid, or duplicate-MID batches
+    /// before transport and preserves session/rate-limit/protocol errors.
+    pub async fn direct_track_like_statuses(
+        &self,
+        track_ids: &[TrackId],
+        bypass_cache: bool,
+    ) -> Result<Vec<QqMusicTrackLikeStatus>, QqMusicDirectTrackLikeStatusError> {
+        if track_ids.is_empty() || track_ids.len() > MAX_TRACK_LIKE_STATUS_BATCH_SIZE {
+            return Err(QqMusicDirectTrackLikeStatusError::InvalidTrack);
+        }
+        let mut song_mids = Vec::with_capacity(track_ids.len());
+        let mut seen = HashSet::with_capacity(track_ids.len());
+        for track_id in track_ids {
+            let identity = parse_track_identity(track_id)
+                .map_err(|()| QqMusicDirectTrackLikeStatusError::InvalidTrack)?;
+            if !seen.insert(identity.song_mid) {
+                return Err(QqMusicDirectTrackLikeStatusError::InvalidTrack);
+            }
+            song_mids.push(identity.song_mid);
+        }
+
+        let candidate = self.authenticated_direct_like_credential()?;
+        let mut resolved: Vec<Option<QqMusicTrackLikeStatus>> = vec![None; song_mids.len()];
+        let mut missing_indices = Vec::new();
+        let mut missing_mids = Vec::new();
+        let start_mutation_revision = if bypass_cache {
+            for (index, mid) in song_mids.iter().copied().enumerate() {
+                missing_indices.push(index);
+                missing_mids.push(mid);
+            }
+            self.current_direct_track_like_mutation_revision(candidate.generation)
+        } else {
+            let now = tokio::time::Instant::now();
+            let mut state = self
+                .direct_track_like
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.reset_if_generation_changed(candidate.generation);
+            for (index, mid) in song_mids.iter().copied().enumerate() {
+                if let Some((status, _)) = state.lookup_cached(now, mid) {
+                    resolved[index] = Some(status);
+                } else {
+                    missing_indices.push(index);
+                    missing_mids.push(mid);
+                }
+            }
+            state.mutation_revision
+        };
+        if missing_mids.is_empty() {
+            return Ok(resolved
+                .into_iter()
+                .map(|status| status.unwrap_or(QqMusicTrackLikeStatus::Unknown))
+                .collect());
+        }
+
+        let response = self
+            .client()
+            .track_like_statuses(&candidate, &missing_mids)
+            .await;
+        self.finish_direct_like_await(
+            &candidate,
+            matches!(response, Err(QqMusicTrackLikeStatusError::Rejected { .. })),
+        )?;
+        let batch = response.map_err(|error| map_direct_track_like_status_error(&error))?;
+        if batch.statuses().len() != missing_indices.len() {
+            return Err(QqMusicDirectTrackLikeStatusError::InvalidResponse);
+        }
+        for (&index, &status) in missing_indices.iter().zip(batch.statuses()) {
+            self.record_direct_track_like_outcome(
+                candidate.generation,
+                song_mids[index],
+                status,
+                false,
+                bypass_cache,
+                Some(start_mutation_revision),
+            );
+            resolved[index] = Some(status);
+        }
+        Ok(resolved
+            .into_iter()
+            .map(|status| status.unwrap_or(QqMusicTrackLikeStatus::Unknown))
+            .collect())
+    }
+
+    async fn fetch_direct_track_like_status(
+        &self,
+        candidate: &QqCredentialSnapshot,
+        song_mid: &str,
+        in_flight: Option<(tokio::sync::watch::Sender<DirectTrackLikeSignal>, u64)>,
+        bypass_cache: bool,
+        start_mutation_revision: u64,
+    ) -> Result<QqMusicTrackLikeStatus, QqMusicDirectTrackLikeStatusError> {
+        let (sender, token) = match in_flight {
+            Some((sender, token)) => (Some(sender), Some(token)),
+            None => (None, None),
+        };
+        let mut guard = token.map(|token| InFlightDirectTrackLikeGuard {
+            state: &self.direct_track_like,
+            generation: candidate.generation,
+            token,
+            song_mid: song_mid.to_owned(),
+            completed: false,
+        });
+        let response = self
+            .client()
+            .track_like_statuses(candidate, &[song_mid])
+            .await;
+        let outcome = match self.finish_direct_like_await(
+            candidate,
+            matches!(response, Err(QqMusicTrackLikeStatusError::Rejected { .. })),
+        ) {
+            Err(error) => Err(error),
+            Ok(()) => match response {
+                Ok(batch) => Ok(batch
+                    .statuses()
+                    .first()
+                    .copied()
+                    .unwrap_or(QqMusicTrackLikeStatus::Unknown)),
+                Err(error) => Err(map_direct_track_like_status_error(&error)),
+            },
+        };
+        {
+            let now = tokio::time::Instant::now();
+            let mut state = self
+                .direct_track_like
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.generation == candidate.generation {
+                if let Some(active_token) = token
+                    && state
+                        .in_flight
+                        .get(song_mid)
+                        .is_some_and(|(current_token, _)| *current_token == active_token)
+                {
+                    state.in_flight.remove(song_mid);
+                }
+                if state.mutation_revision == start_mutation_revision
+                    && let Ok(status) = outcome
+                {
+                    match status {
+                        QqMusicTrackLikeStatus::Liked => {
+                            if bypass_cache {
+                                state.confirmed_overrides.remove(song_mid);
+                            }
+                            state.record_direct(now, song_mid, true);
+                        }
+                        QqMusicTrackLikeStatus::NotLiked => {
+                            if bypass_cache {
+                                state.confirmed_overrides.remove(song_mid);
+                            }
+                            state.record_direct(now, song_mid, false);
+                        }
+                        QqMusicTrackLikeStatus::Unknown => {}
+                    }
+                }
+            }
+            if let Some(ref mut active_guard) = guard {
+                active_guard.completed = true;
+            }
+        }
+        if let Some(sender) = sender {
+            let _ = sender.send(DirectTrackLikeSignal::Resolved(outcome));
+        }
+        provider_diagnostic(format_args!(
+            "operation=track_like_status phase=resolve cache=miss \
+             single_flight_join=false network_requests=1 outcome={}",
+            direct_outcome_label(outcome),
+        ));
+        outcome
+    }
+
+    /// Executes the 9-step QQ Music single-track favorite mutation state
+    /// machine with one explicit write compatibility profile:
+    ///
+    /// 1. Preflight direct status read (`IsSongFanByMid`).
+    /// 2. No-op success with zero writes if already in desired state.
+    /// 3. Verify unchanged account generation and evict cached state.
+    /// 4. Send at most one write request with zero automatic retry or profile
+    ///    rotation.
+    /// 5. Mandatory post-write direct status readback confirming actual cloud
+    ///    state before reporting confirmation, rejection, or unknown outcome.
+    ///
+    /// # Errors
+    ///
+    /// Returns a typed `LibraryMutationError` distinguishing invalid requests,
+    /// credential rejections (never triggered by `80105` or `2000`),
+    /// confirmed non-mutation failures, account replacement, and unknown
+    /// outcomes.
+    pub async fn set_track_liked_with_profile(
+        &self,
+        track_id: TrackId,
+        liked: bool,
+        profile: QqTrackLikeWriteProfile,
+    ) -> Result<(), LibraryMutationError> {
         let candidate = self
             .authenticated_credential()
             .map_err(map_library_state_to_mutation_error)?;
@@ -2848,21 +3524,273 @@ where
         let primary_song_type = identity
             .primary_song_type
             .ok_or(LibraryMutationError::InvalidRequest)?;
-        let state = if liked {
+        let direct_mid = identity.song_mid.to_owned();
+        let desired_status = if liked {
+            QqMusicTrackLikeStatus::Liked
+        } else {
+            QqMusicTrackLikeStatus::NotLiked
+        };
+        let write_state = if liked {
             QqMusicTrackLikeState::Liked
         } else {
             QqMusicTrackLikeState::NotLiked
         };
-        let response = self
+
+        // Step 1: Preflight direct status read (fresh, never blind-write).
+        let pre_status = self
+            .preflight_track_like_status(&candidate, &direct_mid, profile)
+            .await?;
+
+        // Step 2: Already in desired state -> no-op success with 0 writes.
+        if pre_status == desired_status {
+            self.record_direct_track_like_outcome(
+                candidate.generation,
+                &direct_mid,
+                desired_status,
+                true,
+                false,
+                None,
+            );
+            provider_diagnostic(format_args!(
+                "operation=track_like_mutation profile={} login_family={} phase=preflight \
+                 pre_state={} post_state={} outcome=noop_already_desired writes=0",
+                profile.id(),
+                qq_login_type_label(candidate.credential.login_type()),
+                direct_status_label(pre_status),
+                direct_status_label(pre_status),
+            ));
+            return Ok(());
+        }
+
+        // Step 3: Verify account generation is unchanged and evict cached
+        // target state BEFORE sending the write so cancellation/drop cannot
+        // leave stale pre-write state behind.
+        self.finish_library_await(&candidate, false)
+            .map_err(map_library_state_to_mutation_error)?;
+        self.evict_direct_track_like_target(candidate.generation, &direct_mid);
+
+        // Steps 4 & 5: Send EXACTLY ONE write; never auto-retry or rotate profile.
+        let (write_result, diagnostic) = self
             .client()
-            .set_track_liked(&candidate, song_id, primary_song_type, state)
+            .set_track_liked_with_profile_detailed(
+                &candidate,
+                song_id,
+                primary_song_type,
+                write_state,
+                profile,
+            )
             .await;
+
+        // Check replacement and explicit auth rejection (`301`/`1000`/`104400`/`104401`).
+        // `80105` and `2000` are NOT auth rejections and never clear login state.
         self.finish_library_await(
             &candidate,
-            matches!(response, Err(QqMusicPlaylistTrackError::Rejected { .. })),
+            matches!(
+                write_result,
+                Err(QqMusicPlaylistTrackError::Rejected { .. })
+            ),
         )
         .map_err(map_library_state_to_mutation_error)?;
-        response.as_ref().map_err(map_playlist_track_error).copied()
+
+        if matches!(
+            write_result,
+            Err(QqMusicPlaylistTrackError::InvalidDirectoryId
+                | QqMusicPlaylistTrackError::InvalidSongId
+                | QqMusicPlaylistTrackError::Serialize)
+        ) {
+            emit_track_like_mutation_diagnostic(
+                &diagnostic,
+                pre_status,
+                QqMusicTrackLikeStatus::Unknown,
+                "invalid_request",
+            );
+            return Err(LibraryMutationError::InvalidRequest);
+        }
+        if matches!(write_result, Err(QqMusicPlaylistTrackError::RateLimited)) {
+            emit_track_like_mutation_diagnostic(
+                &diagnostic,
+                pre_status,
+                QqMusicTrackLikeStatus::Unknown,
+                "rate_limited",
+            );
+            return Err(LibraryMutationError::ServiceUnavailable);
+        }
+
+        // Steps 6-9: Mandatory post-write direct readback.
+        self.reconcile_post_write_track_like(
+            &candidate,
+            &direct_mid,
+            pre_status,
+            desired_status,
+            &write_result,
+            &diagnostic,
+        )
+        .await
+    }
+
+    async fn preflight_track_like_status(
+        &self,
+        candidate: &QqCredentialSnapshot,
+        song_mid: &str,
+        profile: QqTrackLikeWriteProfile,
+    ) -> Result<QqMusicTrackLikeStatus, LibraryMutationError> {
+        let preflight = self
+            .client()
+            .track_like_statuses(candidate, &[song_mid])
+            .await;
+        self.finish_library_await(
+            candidate,
+            matches!(preflight, Err(QqMusicTrackLikeStatusError::Rejected { .. })),
+        )
+        .map_err(map_library_state_to_mutation_error)?;
+        match preflight {
+            Ok(batch) => {
+                let status = batch
+                    .statuses()
+                    .first()
+                    .copied()
+                    .unwrap_or(QqMusicTrackLikeStatus::Unknown);
+                if status == QqMusicTrackLikeStatus::Unknown {
+                    provider_diagnostic(format_args!(
+                        "operation=track_like_mutation profile={} login_family={} \
+                         phase=preflight pre_state=unknown outcome=aborted_before_write writes=0",
+                        profile.id(),
+                        qq_login_type_label(candidate.credential.login_type()),
+                    ));
+                    return Err(LibraryMutationError::ServiceUnavailable);
+                }
+                Ok(status)
+            }
+            Err(
+                QqMusicTrackLikeStatusError::InvalidBatchSize { .. }
+                | QqMusicTrackLikeStatusError::InvalidSongMid { .. }
+                | QqMusicTrackLikeStatusError::DuplicateSongMid { .. }
+                | QqMusicTrackLikeStatusError::InvalidSongId { .. }
+                | QqMusicTrackLikeStatusError::DuplicateSongId { .. }
+                | QqMusicTrackLikeStatusError::Serialize,
+            ) => Err(LibraryMutationError::InvalidRequest),
+            Err(_) => {
+                // Zero writes have been sent; abort definitively without
+                // reporting unknown remote write outcome.
+                provider_diagnostic(format_args!(
+                    "operation=track_like_mutation profile={} login_family={} \
+                     phase=preflight pre_state=unknown outcome=preflight_failed writes=0",
+                    profile.id(),
+                    qq_login_type_label(candidate.credential.login_type()),
+                ));
+                Err(LibraryMutationError::ServiceUnavailable)
+            }
+        }
+    }
+
+    async fn reconcile_post_write_track_like(
+        &self,
+        candidate: &QqCredentialSnapshot,
+        song_mid: &str,
+        pre_status: QqMusicTrackLikeStatus,
+        desired_status: QqMusicTrackLikeStatus,
+        write_result: &Result<(), QqMusicPlaylistTrackError<T::Error>>,
+        diagnostic: &QqTrackLikeWriteDiagnostic,
+    ) -> Result<(), LibraryMutationError> {
+        let readback = self
+            .client()
+            .track_like_statuses(candidate, &[song_mid])
+            .await;
+        self.finish_library_await(
+            candidate,
+            matches!(readback, Err(QqMusicTrackLikeStatusError::Rejected { .. })),
+        )
+        .map_err(map_library_state_to_mutation_error)?;
+
+        match readback {
+            Ok(batch) => {
+                let post_status = batch
+                    .statuses()
+                    .first()
+                    .copied()
+                    .unwrap_or(QqMusicTrackLikeStatus::Unknown);
+                if post_status == desired_status {
+                    // Step 7: Cloud state confirmed at desired state.
+                    self.record_direct_track_like_outcome(
+                        candidate.generation,
+                        song_mid,
+                        desired_status,
+                        true,
+                        false,
+                        None,
+                    );
+                    let outcome = if write_result.is_ok() {
+                        "confirmed"
+                    } else {
+                        "confirmed_by_readback"
+                    };
+                    emit_track_like_mutation_diagnostic(
+                        diagnostic,
+                        pre_status,
+                        post_status,
+                        outcome,
+                    );
+                    Ok(())
+                } else if post_status != QqMusicTrackLikeStatus::Unknown {
+                    // Step 8: Cloud state remained unchanged -> never report success.
+                    self.record_direct_track_like_outcome(
+                        candidate.generation,
+                        song_mid,
+                        post_status,
+                        false,
+                        true,
+                        None,
+                    );
+                    let outcome = if diagnostic.is_80105 {
+                        "rejected_80105_unchanged"
+                    } else {
+                        "rejected_unchanged"
+                    };
+                    emit_track_like_mutation_diagnostic(
+                        diagnostic,
+                        pre_status,
+                        post_status,
+                        outcome,
+                    );
+                    Err(LibraryMutationError::ServiceUnavailable)
+                } else {
+                    // Step 9: Readback returned unknown key/non-boolean.
+                    emit_track_like_mutation_diagnostic(
+                        diagnostic,
+                        pre_status,
+                        QqMusicTrackLikeStatus::Unknown,
+                        "outcome_unknown",
+                    );
+                    Err(outcome_unknown_error(write_result, None))
+                }
+            }
+            Err(ref readback_error) => {
+                // Step 9: Readback unavailable after write was sent.
+                emit_track_like_mutation_diagnostic(
+                    diagnostic,
+                    pre_status,
+                    QqMusicTrackLikeStatus::Unknown,
+                    "readback_unavailable",
+                );
+                Err(outcome_unknown_error(write_result, Some(readback_error)))
+            }
+        }
+    }
+}
+
+impl<T> TrackLikeMutationProvider for QqMusicProvider<T>
+where
+    T: HttpTransport + 'static,
+{
+    type Error = LibraryMutationError;
+
+    async fn set_track_liked(&self, track_id: TrackId, liked: bool) -> Result<(), Self::Error> {
+        self.set_track_liked_with_profile(
+            track_id,
+            liked,
+            QqTrackLikeWriteProfile::PRODUCTION_ACTIVE,
+        )
+        .await
     }
 }
 
@@ -4573,6 +5501,7 @@ fn map_playlist_track_error<E>(error: &QqMusicPlaylistTrackError<E>) -> LibraryM
         QqMusicPlaylistTrackError::Transport(_) => LibraryMutationError::NetworkOutcomeUnknown,
         QqMusicPlaylistTrackError::Rejected { .. } => LibraryMutationError::CredentialRejected,
         QqMusicPlaylistTrackError::HttpStatus(_)
+        | QqMusicPlaylistTrackError::RateLimited
         | QqMusicPlaylistTrackError::Upstream { .. }
         | QqMusicPlaylistTrackError::MutationRejected { .. } => {
             LibraryMutationError::ServiceUnavailable
@@ -4589,6 +5518,116 @@ fn map_playlist_track_error<E>(error: &QqMusicPlaylistTrackError<E>) -> LibraryM
             LibraryMutationError::InvalidResponseOutcomeUnknown
         }
     }
+}
+
+const fn map_direct_track_like_status_error<E>(
+    error: &QqMusicTrackLikeStatusError<E>,
+) -> QqMusicDirectTrackLikeStatusError {
+    match error {
+        QqMusicTrackLikeStatusError::InvalidBatchSize { .. }
+        | QqMusicTrackLikeStatusError::InvalidSongMid { .. }
+        | QqMusicTrackLikeStatusError::DuplicateSongMid { .. }
+        | QqMusicTrackLikeStatusError::InvalidSongId { .. }
+        | QqMusicTrackLikeStatusError::DuplicateSongId { .. }
+        | QqMusicTrackLikeStatusError::Serialize => QqMusicDirectTrackLikeStatusError::InvalidTrack,
+        QqMusicTrackLikeStatusError::Transport(_) => QqMusicDirectTrackLikeStatusError::Network,
+        QqMusicTrackLikeStatusError::RateLimited => QqMusicDirectTrackLikeStatusError::RateLimited,
+        QqMusicTrackLikeStatusError::Rejected { .. } => {
+            QqMusicDirectTrackLikeStatusError::CredentialRejected
+        }
+        QqMusicTrackLikeStatusError::HttpStatus(_)
+        | QqMusicTrackLikeStatusError::Upstream { .. } => {
+            QqMusicDirectTrackLikeStatusError::ServiceUnavailable
+        }
+        QqMusicTrackLikeStatusError::InvalidJson
+        | QqMusicTrackLikeStatusError::MissingGlobalCode
+        | QqMusicTrackLikeStatusError::MissingResult
+        | QqMusicTrackLikeStatusError::MissingResultCode
+        | QqMusicTrackLikeStatusError::MissingData
+        | QqMusicTrackLikeStatusError::MissingStatusMap => {
+            QqMusicDirectTrackLikeStatusError::InvalidResponse
+        }
+    }
+}
+
+const fn direct_status_label(status: QqMusicTrackLikeStatus) -> &'static str {
+    match status {
+        QqMusicTrackLikeStatus::Liked => "liked",
+        QqMusicTrackLikeStatus::NotLiked => "notLiked",
+        QqMusicTrackLikeStatus::Unknown => "unknown",
+    }
+}
+
+const fn direct_outcome_label(
+    outcome: Result<QqMusicTrackLikeStatus, QqMusicDirectTrackLikeStatusError>,
+) -> &'static str {
+    match outcome {
+        Ok(status) => direct_status_label(status),
+        Err(QqMusicDirectTrackLikeStatusError::InvalidTrack) => "invalid_track",
+        Err(QqMusicDirectTrackLikeStatusError::AuthenticationRequired) => "authentication_required",
+        Err(QqMusicDirectTrackLikeStatusError::CredentialRejected) => "credential_rejected",
+        Err(QqMusicDirectTrackLikeStatusError::RateLimited) => "rate_limited",
+        Err(QqMusicDirectTrackLikeStatusError::Network) => "network",
+        Err(QqMusicDirectTrackLikeStatusError::ServiceUnavailable) => "service_unavailable",
+        Err(QqMusicDirectTrackLikeStatusError::InvalidResponse) => "invalid_response",
+        Err(QqMusicDirectTrackLikeStatusError::Replaced) => "replaced",
+    }
+}
+
+const fn outcome_unknown_error<E>(
+    write_result: &Result<(), QqMusicPlaylistTrackError<E>>,
+    readback_error: Option<&QqMusicTrackLikeStatusError<E>>,
+) -> LibraryMutationError {
+    if matches!(write_result, Err(QqMusicPlaylistTrackError::Transport(_)))
+        || matches!(
+            readback_error,
+            Some(QqMusicTrackLikeStatusError::Transport(_))
+        )
+    {
+        LibraryMutationError::NetworkOutcomeUnknown
+    } else {
+        LibraryMutationError::InvalidResponseOutcomeUnknown
+    }
+}
+
+fn emit_track_like_mutation_diagnostic(
+    diagnostic: &QqTrackLikeWriteDiagnostic,
+    pre_state: QqMusicTrackLikeStatus,
+    post_state: QqMusicTrackLikeStatus,
+    outcome: &'static str,
+) {
+    provider_diagnostic(format_args!(
+        "operation=track_like_mutation profile={} login_family={} http={} \
+         global_code={} module_code={} data_code={} data_subcode={} ret_code={} \
+         is_80105={} uses_browser_ua={} uses_ag1={} includes_tid_and_utf8={} \
+         uses_extended_cookie={} gtk_source={} pre_state={} post_state={} outcome={outcome}",
+        diagnostic.profile_id,
+        diagnostic.login_family,
+        diagnostic.http_status_bucket,
+        diagnostic
+            .global_code
+            .map_or_else(|| "none".to_owned(), |code| code.to_string()),
+        diagnostic
+            .module_code
+            .map_or_else(|| "none".to_owned(), |code| code.to_string()),
+        diagnostic
+            .data_code
+            .map_or_else(|| "none".to_owned(), |code| code.to_string()),
+        diagnostic
+            .data_subcode
+            .map_or_else(|| "none".to_owned(), |code| code.to_string()),
+        diagnostic
+            .ret_code
+            .map_or_else(|| "none".to_owned(), |code| code.to_string()),
+        diagnostic.is_80105,
+        diagnostic.uses_browser_ua,
+        diagnostic.uses_ag1,
+        diagnostic.includes_tid_and_utf8,
+        diagnostic.uses_extended_cookie,
+        diagnostic.gtk_source,
+        direct_status_label(pre_state),
+        direct_status_label(post_state),
+    ));
 }
 
 fn map_create_playlist_error<E>(error: &QqMusicCreatePlaylistError<E>) -> LibraryMutationError {
@@ -9656,10 +10695,23 @@ mod tests {
             ("track:41002:7:fixtureTrackMid1:fixtureFileMid1", true),
         ] {
             let provider =
-                QqMusicProvider::new(QqMusicClient::new(TrackLikeTransport::signed(&json!({
-                    "code": 0,
-                    "playlist": {"code": 0, "data": {"retCode": 0}}
-                }))));
+                QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                    Ok(direct_like_status_http_response(&[(
+                        "fixtureTrackMid1",
+                        Value::Bool(!liked),
+                    )])),
+                    Ok(HttpResponse::new(
+                        200,
+                        encode_ag1_response(&json!({
+                            "code": 0,
+                            "playlist": {"code": 0, "data": {"retCode": 0}}
+                        })),
+                    )),
+                    Ok(direct_like_status_http_response(&[(
+                        "fixtureTrackMid1",
+                        Value::Bool(liked),
+                    )])),
+                ])));
             set_authenticated(&provider, "123456");
 
             provider
@@ -9668,9 +10720,11 @@ mod tests {
                 .expect("confirmed desired like state");
 
             let requests = provider.client().transport().requests();
-            assert_eq!(requests.len(), 1);
-            assert_eq!(requests[0].url(), "https://u6.y.qq.com/cgi-bin/musics.fcg");
-            let query = requests[0]
+            assert_eq!(requests.len(), 3);
+            assert_eq!(requests[0].url(), "https://u.y.qq.com/cgi-bin/musicu.fcg");
+            assert_eq!(requests[1].url(), "https://u6.y.qq.com/cgi-bin/musics.fcg");
+            assert_eq!(requests[2].url(), "https://u.y.qq.com/cgi-bin/musicu.fcg");
+            let query = requests[1]
                 .query_pairs()
                 .iter()
                 .cloned()
@@ -9975,10 +11029,7 @@ mod tests {
     #[tokio::test]
     async fn like_mutation_rejects_invalid_identity_and_clears_only_rejected_credential() {
         let invalid =
-            QqMusicProvider::new(QqMusicClient::new(TrackLikeTransport::signed(&json!({
-                "code": 0,
-                "playlist": {"code": 0, "data": {"retCode": 0}}
-            }))));
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![])));
         set_authenticated(&invalid, "123456");
         assert_eq!(
             invalid
@@ -9996,10 +11047,19 @@ mod tests {
         assert!(invalid.client().transport().requests().is_empty());
 
         let rejected =
-            QqMusicProvider::new(QqMusicClient::new(TrackLikeTransport::signed(&json!({
-                "code": 0,
-                "playlist": {"code": 104_401}
-            }))));
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "fixtureTrackMid1",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(
+                    200,
+                    encode_ag1_response(&json!({
+                        "code": 0,
+                        "playlist": {"code": 104_401}
+                    })),
+                )),
+            ])));
         set_authenticated(&rejected, "123456");
         assert_eq!(
             rejected
@@ -10013,10 +11073,23 @@ mod tests {
         assert!(!rejected.has_authenticated_credential());
 
         let service =
-            QqMusicProvider::new(QqMusicClient::new(TrackLikeTransport::signed(&json!({
-                "code": 0,
-                "playlist": {"code": 50006}
-            }))));
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "fixtureTrackMid1",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(
+                    200,
+                    encode_ag1_response(&json!({
+                        "code": 0,
+                        "playlist": {"code": 50006}
+                    })),
+                )),
+                Ok(direct_like_status_http_response(&[(
+                    "fixtureTrackMid1",
+                    Value::Bool(false),
+                )])),
+            ])));
         set_authenticated(&service, "123456");
         assert_eq!(
             service
@@ -11817,5 +12890,815 @@ mod tests {
             provider.track_comments(missing_mid, 0, 20).await,
             Err(CommentsError::InvalidResponse)
         ));
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct SyntheticTrackLikeTransportError;
+
+    impl std::fmt::Display for SyntheticTrackLikeTransportError {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("synthetic transport failure")
+        }
+    }
+
+    impl std::error::Error for SyntheticTrackLikeTransportError {}
+
+    struct SequenceTrackLikeTransport {
+        responses: Mutex<
+            std::collections::VecDeque<Result<HttpResponse, SyntheticTrackLikeTransportError>>,
+        >,
+        requests: Mutex<Vec<HttpRequest>>,
+    }
+
+    impl SequenceTrackLikeTransport {
+        fn new(responses: Vec<Result<HttpResponse, SyntheticTrackLikeTransportError>>) -> Self {
+            Self {
+                responses: Mutex::new(responses.into()),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn requests(&self) -> Vec<HttpRequest> {
+            self.requests.lock().expect("requests lock").clone()
+        }
+    }
+
+    impl HttpTransport for SequenceTrackLikeTransport {
+        type Error = SyntheticTrackLikeTransportError;
+
+        fn execute(
+            &self,
+            request: HttpRequest,
+        ) -> impl std::future::Future<Output = Result<HttpResponse, Self::Error>> {
+            self.requests.lock().expect("requests lock").push(request);
+            let next = self
+                .responses
+                .lock()
+                .expect("responses lock")
+                .pop_front()
+                .expect("queued fixture response");
+            std::future::ready(next)
+        }
+    }
+
+    struct GatedSequenceTrackLikeTransport {
+        gate_call: usize,
+        calls: AtomicUsize,
+        started: Arc<Notify>,
+        release: Arc<Notify>,
+        responses: Mutex<
+            std::collections::VecDeque<Result<HttpResponse, SyntheticTrackLikeTransportError>>,
+        >,
+        requests: Mutex<Vec<HttpRequest>>,
+    }
+
+    impl GatedSequenceTrackLikeTransport {
+        fn new(
+            gate_call: usize,
+            started: Arc<Notify>,
+            release: Arc<Notify>,
+            responses: Vec<Result<HttpResponse, SyntheticTrackLikeTransportError>>,
+        ) -> Self {
+            Self {
+                gate_call,
+                calls: AtomicUsize::new(0),
+                started,
+                release,
+                responses: Mutex::new(responses.into()),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn requests(&self) -> Vec<HttpRequest> {
+            self.requests.lock().expect("requests lock").clone()
+        }
+    }
+
+    impl HttpTransport for GatedSequenceTrackLikeTransport {
+        type Error = SyntheticTrackLikeTransportError;
+
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse, Self::Error> {
+            self.requests.lock().expect("requests lock").push(request);
+            let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            let response = self
+                .responses
+                .lock()
+                .expect("responses lock")
+                .pop_front()
+                .expect("queued gated fixture response");
+            if call == self.gate_call {
+                self.started.notify_one();
+                self.release.notified().await;
+            }
+            response
+        }
+    }
+
+    fn direct_like_status_http_response(entries: &[(&str, Value)]) -> HttpResponse {
+        let mut fan_map = serde_json::Map::new();
+        for (mid, value) in entries {
+            fan_map.insert((*mid).to_owned(), value.clone());
+        }
+        HttpResponse::new(
+            200,
+            serde_json::to_vec(&json!({
+                "code": 0,
+                "music.musicasset.SongFavRead": {
+                    "code": 0,
+                    "data": {
+                        "m_fan": Value::Object(fan_map)
+                    }
+                }
+            }))
+            .expect("status fixture json"),
+        )
+    }
+
+    #[tokio::test]
+    async fn direct_track_like_status_single_batch_unknown_and_validation() {
+        let track_a = qq_track_id("track:41001:0:DirectMidA:FileMidA");
+        let track_b = qq_track_id("track:41002:0:DirectMidB:FileMidB");
+        let track_missing = qq_track_id("track:41003:0:DirectMidMissing:FileMidC");
+        let track_non_bool = qq_track_id("track:41004:0:DirectMidNonBool:FileMidD");
+
+        let provider =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "DirectMidA",
+                    Value::Bool(true),
+                )])),
+                Ok(direct_like_status_http_response(&[
+                    ("DirectMidB", Value::Bool(false)),
+                    ("DirectMidNonBool", json!("false")),
+                ])),
+                Ok(direct_like_status_http_response(&[(
+                    "DirectMidMissing",
+                    Value::Bool(true),
+                )])),
+            ])));
+        set_authenticated(&provider, "123456");
+
+        // Single query populates cache.
+        assert_eq!(
+            provider.direct_track_like_status(&track_a, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        // Repeated read hits cache with 0 extra network calls.
+        assert_eq!(
+            provider.direct_track_like_status(&track_a, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 1);
+
+        // Batch query reuses cached DirectMidA and fetches only B, Missing, NonBool.
+        let batch = provider
+            .direct_track_like_statuses(
+                &[
+                    track_a.clone(),
+                    track_b.clone(),
+                    track_missing.clone(),
+                    track_non_bool.clone(),
+                ],
+                false,
+            )
+            .await
+            .expect("batch statuses");
+        assert_eq!(
+            batch,
+            vec![
+                super::QqMusicTrackLikeStatus::Liked,
+                super::QqMusicTrackLikeStatus::NotLiked,
+                super::QqMusicTrackLikeStatus::Unknown,
+                super::QqMusicTrackLikeStatus::Unknown,
+            ]
+        );
+        assert_eq!(provider.client().transport().requests().len(), 2);
+
+        // Unknown results are NEVER cached, so querying Missing again hits network.
+        assert_eq!(
+            provider
+                .direct_track_like_status(&track_missing, false)
+                .await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 3);
+
+        // Validation rejects empty, duplicate, non-QQ, and invalid identities before transport.
+        assert_eq!(
+            provider.direct_track_like_statuses(&[], false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::InvalidTrack)
+        );
+        assert_eq!(
+            provider
+                .direct_track_like_statuses(&[track_a.clone(), track_a.clone()], false)
+                .await,
+            Err(super::QqMusicDirectTrackLikeStatusError::InvalidTrack)
+        );
+        let non_qq = TrackId::new(
+            ProviderId::new("netease-cloud-music").expect("provider"),
+            "track:41001:0:DirectMidA:FileMidA",
+        )
+        .expect("track");
+        assert_eq!(
+            provider.direct_track_like_status(&non_qq, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::InvalidTrack)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn direct_track_like_status_handles_rate_limit_rejection_malformed_and_replacement() {
+        let track = qq_track_id("track:41001:0:DirectErrorMid:FileMid");
+
+        // HTTP 429 and musicu 2001 map to RateLimited and NEVER clear credential.
+        let rate_limited =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(HttpResponse::new(429, Vec::new())),
+                Ok(HttpResponse::new(
+                    200,
+                    serde_json::to_vec(&json!({
+                        "code": 0,
+                        "music.musicasset.SongFavRead": {"code": 2001}
+                    }))
+                    .expect("json"),
+                )),
+                Ok(HttpResponse::new(200, b"not-json".to_vec())),
+                Ok(HttpResponse::new(
+                    200,
+                    serde_json::to_vec(&json!({
+                        "code": 0,
+                        "music.musicasset.SongFavRead": {"code": 50006}
+                    }))
+                    .expect("json"),
+                )),
+                Ok(HttpResponse::new(
+                    200,
+                    serde_json::to_vec(&json!({
+                        "code": 0,
+                        "music.musicasset.SongFavRead": {"code": 104_401}
+                    }))
+                    .expect("json"),
+                )),
+            ])));
+        set_authenticated(&rate_limited, "123456");
+
+        assert_eq!(
+            rate_limited.direct_track_like_status(&track, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::RateLimited)
+        );
+        assert!(rate_limited.has_authenticated_credential());
+
+        assert_eq!(
+            rate_limited.direct_track_like_status(&track, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::RateLimited)
+        );
+        assert!(rate_limited.has_authenticated_credential());
+
+        assert_eq!(
+            rate_limited.direct_track_like_status(&track, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::InvalidResponse)
+        );
+        assert!(rate_limited.has_authenticated_credential());
+
+        assert_eq!(
+            rate_limited.direct_track_like_status(&track, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::ServiceUnavailable)
+        );
+        assert!(rate_limited.has_authenticated_credential());
+
+        // Explicit credential rejection marks continuation required (no longer Authenticated).
+        assert_eq!(
+            rate_limited.direct_track_like_status(&track, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::CredentialRejected)
+        );
+        assert!(!rate_limited.has_authenticated_credential());
+    }
+
+    #[tokio::test]
+    async fn direct_track_like_status_single_flight_and_leader_cancellation_recovery() {
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let provider = Arc::new(QqMusicProvider::new(QqMusicClient::new(
+            GatedSequenceTrackLikeTransport::new(
+                1,
+                Arc::clone(&started),
+                Arc::clone(&release),
+                vec![
+                    Ok(direct_like_status_http_response(&[(
+                        "SingleFlightMid",
+                        Value::Bool(true),
+                    )])),
+                    Ok(direct_like_status_http_response(&[(
+                        "LeaderDropMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(direct_like_status_http_response(&[(
+                        "LeaderDropMid",
+                        Value::Bool(true),
+                    )])),
+                ],
+            ),
+        )));
+        set_authenticated(&provider, "123456");
+
+        // Concurrent queries for the same MID share 1 network request.
+        let track = qq_track_id("track:41001:0:SingleFlightMid:FileMid");
+        let p1 = Arc::clone(&provider);
+        let p2 = Arc::clone(&provider);
+        let t1 = track.clone();
+        let t2 = track.clone();
+        let leader = tokio::spawn(async move { p1.direct_track_like_status(&t1, false).await });
+        started.notified().await;
+        let waiter = tokio::spawn(async move { p2.direct_track_like_status(&t2, false).await });
+        tokio::task::yield_now().await;
+        release.notify_one();
+        let (r1, r2) = tokio::join!(leader, waiter);
+        assert_eq!(
+            r1.expect("leader"),
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(
+            r2.expect("waiter"),
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 1);
+
+        // If a leader is cancelled/aborted while suspended, a waiter retries and succeeds cleanly.
+        let started2 = Arc::new(Notify::new());
+        let release2 = Arc::new(Notify::new());
+        let provider2 = Arc::new(QqMusicProvider::new(QqMusicClient::new(
+            GatedSequenceTrackLikeTransport::new(
+                1,
+                Arc::clone(&started2),
+                Arc::clone(&release2),
+                vec![
+                    Ok(direct_like_status_http_response(&[(
+                        "LeaderDropMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(direct_like_status_http_response(&[(
+                        "LeaderDropMid",
+                        Value::Bool(true),
+                    )])),
+                ],
+            ),
+        )));
+        set_authenticated(&provider2, "123456");
+        let drop_track = qq_track_id("track:41002:0:LeaderDropMid:FileMid");
+        let p_lead = Arc::clone(&provider2);
+        let p_wait = Arc::clone(&provider2);
+        let td1 = drop_track.clone();
+        let td2 = drop_track.clone();
+        let cancelled_leader =
+            tokio::spawn(async move { p_lead.direct_track_like_status(&td1, false).await });
+        started2.notified().await;
+        let recovering_waiter =
+            tokio::spawn(async move { p_wait.direct_track_like_status(&td2, false).await });
+        tokio::task::yield_now().await;
+        cancelled_leader.abort();
+        let _ = cancelled_leader.await;
+        assert_eq!(
+            recovering_waiter.await.expect("recovered waiter"),
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+    }
+
+    #[tokio::test]
+    async fn direct_track_like_cache_respects_ttl_generation_replacement_and_sign_out() {
+        tokio::time::pause();
+        let track = qq_track_id("track:41001:0:TtlMid:FileMid");
+        let provider =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "TtlMid",
+                    Value::Bool(true),
+                )])),
+                Ok(direct_like_status_http_response(&[(
+                    "TtlMid",
+                    Value::Bool(false),
+                )])),
+                Ok(direct_like_status_http_response(&[(
+                    "TtlMid",
+                    Value::Bool(true),
+                )])),
+                Ok(direct_like_status_http_response(&[(
+                    "TtlMid",
+                    Value::Bool(false),
+                )])),
+            ])));
+        set_authenticated(&provider, "123456");
+
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        // Before TTL expires -> cache hit.
+        tokio::time::advance(std::time::Duration::from_secs(60)).await;
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 1);
+
+        // After TTL expires -> refetches.
+        tokio::time::advance(std::time::Duration::from_secs(61)).await;
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::NotLiked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 2);
+
+        // Account replacement clears cache immediately.
+        set_authenticated(&provider, "654321");
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 3);
+
+        // Sign out clears cache immediately; re-authenticating same UIN cannot reuse old generation.
+        provider.sign_out();
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Err(super::QqMusicDirectTrackLikeStatusError::AuthenticationRequired)
+        );
+        set_authenticated(&provider, "654321");
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::NotLiked)
+        );
+        assert_eq!(provider.client().transport().requests().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn track_like_mutation_preflight_noop_and_abort_never_send_write() {
+        let track = qq_track_id("track:41001:0:PreflightMid:FileMid");
+
+        // Already liked -> 0 writes, returns Ok and caches confirmed override.
+        let noop_provider =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "PreflightMid",
+                    Value::Bool(true),
+                )])),
+            ])));
+        set_authenticated(&noop_provider, "123456");
+        noop_provider
+            .set_track_liked(track.clone(), true)
+            .await
+            .expect("noop success");
+        let requests = noop_provider.client().transport().requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].url(), "https://u.y.qq.com/cgi-bin/musicu.fcg");
+        assert_eq!(
+            noop_provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+        assert_eq!(noop_provider.client().transport().requests().len(), 1);
+
+        // Unknown preflight -> abort before write (0 writes).
+        let unknown_preflight =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[])),
+            ])));
+        set_authenticated(&unknown_preflight, "123456");
+        assert_eq!(
+            unknown_preflight.set_track_liked(track.clone(), true).await,
+            Err(LibraryMutationError::ServiceUnavailable)
+        );
+        assert_eq!(unknown_preflight.client().transport().requests().len(), 1);
+
+        // Transport failure during preflight -> definitive ServiceUnavailable (0 writes sent).
+        let failed_preflight =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Err(SyntheticTrackLikeTransportError),
+            ])));
+        set_authenticated(&failed_preflight, "123456");
+        assert_eq!(
+            failed_preflight.set_track_liked(track, true).await,
+            Err(LibraryMutationError::ServiceUnavailable)
+        );
+        assert_eq!(failed_preflight.client().transport().requests().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn track_like_mutation_enforces_readback_truth_and_80105_semantics() {
+        let track = qq_track_id("track:41001:0:ReadbackMid:FileMid");
+
+        // Apparent write success (retCode == 0) + unchanged readback MUST fail (never claim success).
+        let lied_success =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(
+                    200,
+                    encode_ag1_response(&json!({
+                        "code": 0,
+                        "playlist": {"code": 0, "data": {"retCode": 0}}
+                    })),
+                )),
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+            ])));
+        set_authenticated(&lied_success, "123456");
+        assert_eq!(
+            lied_success.set_track_liked(track.clone(), true).await,
+            Err(LibraryMutationError::ServiceUnavailable)
+        );
+        assert!(lied_success.has_authenticated_credential());
+        assert_eq!(lied_success.client().transport().requests().len(), 3);
+
+        // 80105 + unchanged readback -> ServiceUnavailable, 1 write (never retried), keeps login!
+        let rejected_80105 =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(
+                    200,
+                    encode_ag1_response(&json!({
+                        "code": 0,
+                        "playlist": {"code": 80_105, "data": {"retCode": 0}}
+                    })),
+                )),
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+            ])));
+        set_authenticated(&rejected_80105, "123456");
+        assert_eq!(
+            rejected_80105.set_track_liked(track.clone(), true).await,
+            Err(LibraryMutationError::ServiceUnavailable)
+        );
+        assert!(rejected_80105.has_authenticated_credential());
+        let reqs = rejected_80105.client().transport().requests();
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(
+            reqs.iter()
+                .filter(|r| r.url() == "https://u6.y.qq.com/cgi-bin/musics.fcg")
+                .count(),
+            1
+        );
+
+        // 80105 + changed readback -> confirmed_by_readback -> Ok(()) and keeps login!
+        let confirmed_80105 =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(
+                    200,
+                    encode_ag1_response(&json!({
+                        "code": 0,
+                        "playlist": {"code": 80_105, "data": {"retCode": 0}}
+                    })),
+                )),
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(true),
+                )])),
+            ])));
+        set_authenticated(&confirmed_80105, "123456");
+        confirmed_80105
+            .set_track_liked(track.clone(), true)
+            .await
+            .expect("80105 confirmed by readback");
+        assert!(confirmed_80105.has_authenticated_credential());
+
+        // Malformed write response + confirming readback -> Ok(())!
+        let ambiguous_confirmed =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(200, b"corrupted-ag1".to_vec())),
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(true),
+                )])),
+            ])));
+        set_authenticated(&ambiguous_confirmed, "123456");
+        ambiguous_confirmed
+            .set_track_liked(track.clone(), true)
+            .await
+            .expect("ambiguous write confirmed by readback");
+
+        // Transport failure after write + confirming readback -> Ok(())!
+        let transport_confirmed =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Err(SyntheticTrackLikeTransportError),
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(true),
+                )])),
+            ])));
+        set_authenticated(&transport_confirmed, "123456");
+        transport_confirmed
+            .set_track_liked(track.clone(), true)
+            .await
+            .expect("transport failure confirmed by readback");
+
+        // Transport failure after write + failed readback -> NetworkOutcomeUnknown!
+        let transport_unknown =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Err(SyntheticTrackLikeTransportError),
+                Err(SyntheticTrackLikeTransportError),
+            ])));
+        set_authenticated(&transport_unknown, "123456");
+        assert_eq!(
+            transport_unknown.set_track_liked(track.clone(), true).await,
+            Err(LibraryMutationError::NetworkOutcomeUnknown)
+        );
+        assert!(transport_unknown.has_authenticated_credential());
+
+        // Code 2000 (signature required) + unchanged readback keeps login!
+        let sig_required =
+            QqMusicProvider::new(QqMusicClient::new(SequenceTrackLikeTransport::new(vec![
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+                Ok(HttpResponse::new(
+                    200,
+                    encode_ag1_response(&json!({"code": 2000})),
+                )),
+                Ok(direct_like_status_http_response(&[(
+                    "ReadbackMid",
+                    Value::Bool(false),
+                )])),
+            ])));
+        set_authenticated(&sig_required, "123456");
+        assert_eq!(
+            sig_required.set_track_liked(track, true).await,
+            Err(LibraryMutationError::ServiceUnavailable)
+        );
+        assert!(sig_required.has_authenticated_credential());
+    }
+
+    #[tokio::test]
+    async fn cancelled_mutation_evicts_pre_write_cache_and_replacement_blocks_post_write_readback()
+    {
+        let track = qq_track_id("track:41001:0:CancelWriteMid:FileMid");
+
+        // Pre-warm cache with NotLiked, then abort mid-write: subsequent direct read MUST NOT serve stale NotLiked.
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let provider = Arc::new(QqMusicProvider::new(QqMusicClient::new(
+            GatedSequenceTrackLikeTransport::new(
+                3, // 1=initial cache warm, 2=preflight, 3=write (gated)
+                Arc::clone(&started),
+                Arc::clone(&release),
+                vec![
+                    Ok(direct_like_status_http_response(&[(
+                        "CancelWriteMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(direct_like_status_http_response(&[(
+                        "CancelWriteMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(HttpResponse::new(
+                        200,
+                        encode_ag1_response(&json!({
+                            "code": 0,
+                            "playlist": {"code": 0, "data": {"retCode": 0}}
+                        })),
+                    )),
+                    Ok(direct_like_status_http_response(&[(
+                        "CancelWriteMid",
+                        Value::Bool(true),
+                    )])),
+                ],
+            ),
+        )));
+        set_authenticated(&provider, "123456");
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::NotLiked)
+        );
+
+        let p_write = Arc::clone(&provider);
+        let t_write = track.clone();
+        let write_task = tokio::spawn(async move { p_write.set_track_liked(t_write, true).await });
+        started.notified().await;
+        write_task.abort();
+        let _ = write_task.await;
+
+        // Cache was evicted before write, so a non-bypass read fetches fresh cloud state (Liked).
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
+
+        // Account replacement during post-write readback returns Replaced.
+        let started_rb = Arc::new(Notify::new());
+        let release_rb = Arc::new(Notify::new());
+        let provider_rb =
+            QqMusicProvider::new(QqMusicClient::new(GatedSequenceTrackLikeTransport::new(
+                3, // 1=preflight, 2=write, 3=readback (gated)
+                Arc::clone(&started_rb),
+                Arc::clone(&release_rb),
+                vec![
+                    Ok(direct_like_status_http_response(&[(
+                        "CancelWriteMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(HttpResponse::new(
+                        200,
+                        encode_ag1_response(&json!({
+                            "code": 0,
+                            "playlist": {"code": 0, "data": {"retCode": 0}}
+                        })),
+                    )),
+                    Ok(direct_like_status_http_response(&[(
+                        "CancelWriteMid",
+                        Value::Bool(true),
+                    )])),
+                ],
+            )));
+        set_authenticated(&provider_rb, "123456");
+        let req = provider_rb.set_track_liked(track, true);
+        let replace = async {
+            started_rb.notified().await;
+            set_authenticated(&provider_rb, "654321");
+            release_rb.notify_one();
+        };
+        let (result, ()) = tokio::join!(req, replace);
+        assert_eq!(result, Err(LibraryMutationError::Replaced));
+    }
+
+    #[tokio::test]
+    async fn stale_pre_write_direct_read_cannot_overwrite_confirmed_mutation_cache() {
+        let track = qq_track_id("track:41002:0:FenceMid:FileMid");
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let provider = Arc::new(QqMusicProvider::new(QqMusicClient::new(
+            GatedSequenceTrackLikeTransport::new(
+                1, // 1=pre-write bypass read (gated), 2=preflight, 3=write, 4=readback
+                Arc::clone(&started),
+                Arc::clone(&release),
+                vec![
+                    Ok(direct_like_status_http_response(&[(
+                        "FenceMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(direct_like_status_http_response(&[(
+                        "FenceMid",
+                        Value::Bool(false),
+                    )])),
+                    Ok(HttpResponse::new(
+                        200,
+                        encode_ag1_response(&json!({
+                            "code": 0,
+                            "playlist": {"code": 0, "data": {"retCode": 0}}
+                        })),
+                    )),
+                    Ok(direct_like_status_http_response(&[(
+                        "FenceMid",
+                        Value::Bool(true),
+                    )])),
+                ],
+            ),
+        )));
+        set_authenticated(&provider, "123456");
+
+        let stale_provider = Arc::clone(&provider);
+        let stale_track = track.clone();
+        let stale_read = tokio::spawn(async move {
+            stale_provider
+                .direct_track_like_status(&stale_track, true)
+                .await
+        });
+        started.notified().await;
+
+        assert_eq!(provider.set_track_liked(track.clone(), true).await, Ok(()));
+        release.notify_one();
+        assert_eq!(
+            stale_read.await.unwrap(),
+            Ok(super::QqMusicTrackLikeStatus::NotLiked)
+        );
+
+        // Zero-request cache hit must still reflect the post-mutation confirmed
+        // Liked state (transport queue is now empty, so a cache miss would fail).
+        assert_eq!(
+            provider.direct_track_like_status(&track, false).await,
+            Ok(super::QqMusicTrackLikeStatus::Liked)
+        );
     }
 }

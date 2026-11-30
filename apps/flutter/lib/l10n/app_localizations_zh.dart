@@ -3295,6 +3295,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryUnlikeTrack => '取消喜欢';
 
   @override
+  String get libraryTrackLikeConfirming => '正在确认收藏状态……';
+
+  @override
   String get libraryFavoriteAlbum => '收藏专辑';
 
   @override

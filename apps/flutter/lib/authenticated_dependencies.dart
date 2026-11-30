@@ -226,6 +226,7 @@ class AuthenticatedLibraryDependencies {
     required this.favoriteArtistGateway,
     this.recentPlaysGateway,
     this.trackLikeGateway,
+    this.trackLikeStatusGateway,
     this.albumFavoriteGateway,
     this.playlistTrackGateway,
     this.playlistCreationGateway,
@@ -242,6 +243,7 @@ class AuthenticatedLibraryDependencies {
   final FavoriteArtistGateway favoriteArtistGateway;
   final RecentPlaysGateway? recentPlaysGateway;
   final TrackLikeGateway? trackLikeGateway;
+  final TrackLikeStatusGateway? trackLikeStatusGateway;
   final AlbumFavoriteGateway? albumFavoriteGateway;
   final PlaylistTrackGateway? playlistTrackGateway;
   final PlaylistCreationGateway? playlistCreationGateway;

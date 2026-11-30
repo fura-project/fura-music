@@ -7,8 +7,18 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `failed_mutation`, `map_error`, `map_mutation`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `failed_mutation`, `failed_status`, `map_error`, `map_mutation`, `map_status_error`, `map_status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+
+TrackLikeStatusHandle beginTrackLikeStatusLookup({
+  required String providerId,
+  required String opaqueTrackId,
+  required bool bypassCache,
+}) => RustLib.instance.api.crateApiTrackLikesBeginTrackLikeStatusLookup(
+  providerId: providerId,
+  opaqueTrackId: opaqueTrackId,
+  bypassCache: bypassCache,
+);
 
 TrackLikeMutationHandle beginTrackLikeMutation({
   required String providerId,
@@ -27,6 +37,15 @@ abstract class TrackLikeMutationHandle implements RustOpaqueInterface {
   bool get isActive;
 
   Future<TrackLikeMutationResult> run();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TrackLikeStatusHandle>>
+abstract class TrackLikeStatusHandle implements RustOpaqueInterface {
+  bool cancel();
+
+  bool get isActive;
+
+  Future<TrackLikeStatusResult> run();
 }
 
 enum TrackLikeMutationFailure {
@@ -64,3 +83,38 @@ class TrackLikeMutationResult {
 }
 
 enum TrackLikeState { liked, notLiked }
+
+enum TrackLikeStatusFailure {
+  coreUnavailable,
+  unsupported,
+  authenticationRequired,
+  credentialRejected,
+  rateLimited,
+  network,
+  serviceUnavailable,
+  invalidRequest,
+  invalidResponse,
+  replaced,
+  cancelled,
+  alreadyRunning,
+}
+
+class TrackLikeStatusResult {
+  final TrackLikeStatusValue? status;
+  final TrackLikeStatusFailure? failure;
+
+  const TrackLikeStatusResult({this.status, this.failure});
+
+  @override
+  int get hashCode => status.hashCode ^ failure.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TrackLikeStatusResult &&
+          runtimeType == other.runtimeType &&
+          status == other.status &&
+          failure == other.failure;
+}
+
+enum TrackLikeStatusValue { liked, notLiked, unknown }

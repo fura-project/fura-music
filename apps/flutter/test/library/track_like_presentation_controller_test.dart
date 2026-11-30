@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutterustmusic/library/library_gateway.dart';
 import 'package:flutterustmusic/library/library_mutation_coordinator.dart';
 import 'package:flutterustmusic/library/playlist_detail_gateway.dart';
 import 'package:flutterustmusic/library/track_like_gateway.dart';
 import 'package:flutterustmusic/library/track_like_presentation_controller.dart';
+import 'package:flutterustmusic/provider_diagnostics.dart';
 
 void main() {
   const likedPlaylist = UserPlaylistSummary(
@@ -499,11 +501,445 @@ void main() {
       controller.dispose();
     },
   );
+
+  test('direct status resolves Heart immediately with zero Liked Songs preload or bound playlist', () async {
+    final playlistGateway = _FakePlaylistGateway(const []);
+    final directGateway = _FakeDirectStatusGateway.fromResults(const [
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+    ]);
+    final controller = _controller(
+      playlistGateway,
+      directStatusGateway: directGateway,
+    );
+
+    // Available even before UserLibraryController loads or binds Liked Songs.
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.unknown);
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.notLiked,
+    );
+    expect(await controller.resolve(liked), AuthoritativeTrackLikeState.liked);
+    expect(playlistGateway.requests, isEmpty);
+    expect(directGateway.requests, [
+      ('qq-music', 'other-track', false),
+      ('qq-music', 'liked-track', false),
+    ]);
+    controller.dispose();
+  });
+
+  test('direct status single-flight deduplicates concurrent calls and TTL cache absorbs rebuilds', () async {
+    var now = DateTime.utc(2026, 11, 29, 12);
+    final first = Completer<TrackLikeStatusResult>();
+    final directGateway = _FakeDirectStatusGateway([
+      _PendingDirectStatusOperation(first),
+      const _ImmediateDirectStatusOperation(
+        TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+      ),
+    ]);
+    final controller = _controller(
+      _FakePlaylistGateway(const []),
+      directStatusGateway: directGateway,
+      clock: () => now,
+    );
+
+    final r1 = controller.resolve(other);
+    final r2 = controller.resolve(other);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.loading);
+    expect(directGateway.requests.length, 1);
+
+    first.complete(
+      const TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+    );
+    expect(await r1, AuthoritativeTrackLikeState.notLiked);
+    expect(await r2, AuthoritativeTrackLikeState.notLiked);
+    expect(directGateway.requests.length, 1);
+
+    // Rebuilds within TTL hit cache with zero extra requests.
+    now = now.add(const Duration(seconds: 90));
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.notLiked,
+    );
+    expect(directGateway.requests.length, 1);
+
+    // After TTL expiry, next resolve refetches.
+    now = now.add(const Duration(seconds: 31));
+    expect(await controller.resolve(other), AuthoritativeTrackLikeState.liked);
+    expect(directGateway.requests.length, 2);
+    controller.dispose();
+  });
+
+  test('direct status never fabricates notLiked on unknown, rateLimited, or network error', () async {
+    final directGateway = _FakeDirectStatusGateway.fromResults(const [
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.unknown),
+      TrackLikeStatusResult(failure: TrackLikeStatusFailure.rateLimited),
+      TrackLikeStatusResult(failure: TrackLikeStatusFailure.network),
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+    ]);
+    final controller = _controller(
+      _FakePlaylistGateway(const []),
+      directStatusGateway: directGateway,
+    );
+
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.unknown,
+    );
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.unknown,
+    );
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.unknown,
+    );
+    expect(await controller.resolve(other), AuthoritativeTrackLikeState.liked);
+    expect(directGateway.requests.length, 4);
+    controller.dispose();
+  });
+
+  test('direct status conflict with complete exact snapshot blocks as unknown without last-write-wins', () async {
+    final playlistGateway = _FakePlaylistGateway.fromResults([
+      const PlaylistTrackPageResult(
+        nextOffset: 1,
+        total: 1,
+        membershipTrackOpaqueIds: ['liked-track'],
+      ),
+    ]);
+    final directGateway = _FakeDirectStatusGateway.fromResults(const [
+      // Contradicts complete exact snapshot (which has liked-track present).
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+      // Still contradicts when explicitly retried.
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+    ]);
+    final controller = _controller(
+      playlistGateway,
+      directStatusGateway: directGateway,
+    )..bindLikedPlaylist(likedPlaylist);
+    await controller.preload();
+    expect(controller.stateFor(liked), AuthoritativeTrackLikeState.liked);
+
+    // Force direct read via retryResolve -> server says notLiked while snapshot says liked -> conflict -> unknown!
+    expect(
+      await controller.retryResolve(liked),
+      AuthoritativeTrackLikeState.unknown,
+    );
+    expect(controller.stateFor(liked), AuthoritativeTrackLikeState.unknown);
+    controller.dispose();
+  });
+
+  test('initial bindLikedPlaylist preserves direct cache and confirmed overrides while background preload stays non-blocking', () async {
+    final slowPage = Completer<PlaylistTrackPageResult>();
+    final playlistGateway = _FakePlaylistGateway([_PendingOperation(slowPage)]);
+    final directGateway = _FakeDirectStatusGateway.fromResults(const [
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+    ]);
+    final mutationGateway = _TrackMutationGateway(
+      const TrackLikeMutationResult(confirmedState: TrackLikeState.liked),
+    );
+    final controller = _controller(
+      playlistGateway,
+      trackLikeGateway: mutationGateway,
+      directStatusGateway: directGateway,
+    );
+
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.notLiked,
+    );
+    await controller.setLiked(track: other, liked: true);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.liked);
+
+    // Binding Liked Songs playlist later for same account preserves override and never shows loading on Heart.
+    controller.bindLikedPlaylist(likedPlaylist);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.liked);
+    expect(controller.stateFor(liked), AuthoritativeTrackLikeState.unknown);
+
+    // Even if slow snapshot resolves without `other` (stale), confirmed override stays authoritative!
+    slowPage.complete(
+      const PlaylistTrackPageResult(
+        nextOffset: 1,
+        total: 1,
+        membershipTrackOpaqueIds: ['liked-track'],
+      ),
+    );
+    await controller.preload();
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.liked);
+    expect(controller.stateFor(liked), AuthoritativeTrackLikeState.liked);
+    controller.dispose();
+  });
+
+  test('invalidateSession and account replacement cancel in-flight direct lookups and clear cache', () async {
+    final pending = Completer<TrackLikeStatusResult>();
+    final op = _PendingDirectStatusOperation(pending);
+    final directGateway = _FakeDirectStatusGateway([
+      op,
+      const _ImmediateDirectStatusOperation(
+        TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+      ),
+    ]);
+    final controller = _controller(
+      _FakePlaylistGateway(const []),
+      directStatusGateway: directGateway,
+    );
+
+    final lookup = controller.resolve(other);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.loading);
+
+    controller.invalidateSession();
+    expect(op.cancelled, isTrue);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.unavailable);
+
+    pending.complete(
+      const TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+    );
+    expect(await lookup, AuthoritativeTrackLikeState.unavailable);
+    controller.dispose();
+  });
+
+  test('unknown mutation outcome with direct status enters confirming and resolves via targeted readback without full scan', () async {
+    final readback = Completer<TrackLikeStatusResult>();
+    final playlistGateway = _FakePlaylistGateway(const []);
+    final directGateway = _FakeDirectStatusGateway([
+      const _ImmediateDirectStatusOperation(
+        TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+      ),
+      _PendingDirectStatusOperation(readback),
+    ]);
+    final controller = _controller(
+      playlistGateway,
+      trackLikeGateway: _TrackMutationGateway(
+        const TrackLikeMutationResult(
+          failure: TrackLikeMutationFailure.networkOutcomeUnknown,
+        ),
+      ),
+      directStatusGateway: directGateway,
+    );
+
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.notLiked,
+    );
+    final outcome = await controller.setLiked(track: other, liked: true);
+    expect(outcome.status, LibraryMutationStatus.outcomeUnknown);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.confirming);
+    expect(playlistGateway.requests, isEmpty);
+    expect(directGateway.requests, [
+      ('qq-music', 'other-track', false),
+      ('qq-music', 'other-track', true),
+    ]);
+
+    readback.complete(
+      const TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.liked);
+    expect(playlistGateway.requests, isEmpty);
+    controller.dispose();
+  });
+
+  test('retryResolve retries only the target track directly without scanning Liked Songs', () async {
+    final playlistGateway = _FakePlaylistGateway(const []);
+    final directGateway = _FakeDirectStatusGateway.fromResults(const [
+      TrackLikeStatusResult(failure: TrackLikeStatusFailure.network),
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+    ]);
+    final controller = _controller(
+      playlistGateway,
+      directStatusGateway: directGateway,
+    );
+
+    expect(
+      await controller.resolve(other),
+      AuthoritativeTrackLikeState.unknown,
+    );
+    expect(
+      await controller.retryResolve(other),
+      AuthoritativeTrackLikeState.liked,
+    );
+    expect(playlistGateway.requests, isEmpty);
+    expect(directGateway.requests, [
+      ('qq-music', 'other-track', false),
+      ('qq-music', 'other-track', true),
+    ]);
+    controller.dispose();
+  });
+
+  test('direct/snapshot conflict emits secret-free diagnostic and later authoritative refresh reconciles overrides', () async {
+    final logs = <String>[];
+    final previousDebugPrint = debugPrint;
+    debugProviderDiagnosticsEnabledOverride = true;
+    debugPrint = (String? message, {int? wrapWidth}) {
+      if (message != null) logs.add(message);
+    };
+    addTearDown(() {
+      debugProviderDiagnosticsEnabledOverride = null;
+      debugPrint = previousDebugPrint;
+    });
+
+    final playlistGateway = _FakePlaylistGateway.fromResults([
+      const PlaylistTrackPageResult(
+        nextOffset: 1,
+        total: 1,
+        membershipTrackOpaqueIds: ['liked-track'],
+      ),
+      const PlaylistTrackPageResult(
+        nextOffset: 2,
+        total: 2,
+        membershipTrackOpaqueIds: ['liked-track', 'other-track'],
+      ),
+    ]);
+    final directGateway = _FakeDirectStatusGateway.fromResults(const [
+      TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+    ]);
+    final controller = _controller(
+      playlistGateway,
+      trackLikeGateway: _TrackMutationGateway(
+        const TrackLikeMutationResult(confirmedState: TrackLikeState.liked),
+      ),
+      directStatusGateway: directGateway,
+    )..bindLikedPlaylist(likedPlaylist);
+    await controller.preload();
+
+    expect(
+      await controller.retryResolve(liked),
+      AuthoritativeTrackLikeState.unknown,
+    );
+    expect(
+      logs.any(
+        (line) =>
+            line.contains('operation=trackLikeStatus') &&
+            line.contains('outcome=conflict') &&
+            !line.contains('liked-track'),
+      ),
+      isTrue,
+    );
+
+    // Confirmed mutation clears conflict on target; later refresh reconciles snapshot cleanly.
+    await controller.setLiked(track: liked, liked: true);
+    expect(controller.stateFor(liked), AuthoritativeTrackLikeState.liked);
+    await controller.setLiked(track: other, liked: true);
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.liked);
+    await controller.refreshSnapshot();
+    expect(controller.stateFor(other), AuthoritativeTrackLikeState.liked);
+    expect(controller.stateFor(liked), AuthoritativeTrackLikeState.liked);
+    controller.dispose();
+  });
+
+  test('superseded direct lookup and invalidated-session mutation cannot contaminate state', () async {
+    const track = PlaylistTrackSummary(
+      providerId: 'qq-music',
+      opaqueId: 'track:41002:0:SupersededMid:FileMid',
+      title: 'Superseded',
+      artistNames: ['Artist'],
+    );
+
+    // 1. Stale pre-write lookup completing AFTER outcomeUnknown confirming lookup
+    // starts must not clear confirming state or overwrite state.
+    final staleLookup = Completer<TrackLikeStatusResult>();
+    final confirmingLookup = Completer<TrackLikeStatusResult>();
+    final staleOp = _PendingDirectStatusOperation(staleLookup);
+    final confirmingOp = _PendingDirectStatusOperation(confirmingLookup);
+    final unknownController = _controller(
+      _FakePlaylistGateway.fromResults(const []),
+      trackLikeGateway: _TrackMutationGateway(
+        const TrackLikeMutationResult(
+          failure: TrackLikeMutationFailure.networkOutcomeUnknown,
+        ),
+      ),
+      directStatusGateway: _FakeDirectStatusGateway([staleOp, confirmingOp]),
+    );
+    final firstResolve = unknownController.resolve(track);
+    expect(
+      unknownController.stateFor(track),
+      AuthoritativeTrackLikeState.loading,
+    );
+
+    await unknownController.setLiked(track: track, liked: true);
+    expect(staleOp.cancelled, isTrue);
+    expect(
+      unknownController.stateFor(track),
+      AuthoritativeTrackLikeState.confirming,
+    );
+
+    // Late stale pre-write response arrives while confirming readback is in flight.
+    staleLookup.complete(
+      const TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+    );
+    await firstResolve;
+    expect(
+      unknownController.stateFor(track),
+      AuthoritativeTrackLikeState.confirming,
+    );
+
+    confirmingLookup.complete(
+      const TrackLikeStatusResult(status: TrackLikeDirectStatus.liked),
+    );
+    await pumpEventQueue();
+    expect(
+      unknownController.stateFor(track),
+      AuthoritativeTrackLikeState.liked,
+    );
+    unknownController.dispose();
+
+    // 2. Stale pre-write lookup completing AFTER confirmed mutation cannot overwrite it.
+    final preConfirmLookup = Completer<TrackLikeStatusResult>();
+    final preConfirmOp = _PendingDirectStatusOperation(preConfirmLookup);
+    final confirmController = _controller(
+      _FakePlaylistGateway.fromResults(const []),
+      trackLikeGateway: _TrackMutationGateway(
+        const TrackLikeMutationResult(confirmedState: TrackLikeState.liked),
+      ),
+      directStatusGateway: _FakeDirectStatusGateway([preConfirmOp]),
+    );
+    final staleBeforeConfirm = confirmController.retryResolve(track);
+    await confirmController.setLiked(track: track, liked: true);
+    expect(preConfirmOp.cancelled, isTrue);
+    expect(
+      confirmController.stateFor(track),
+      AuthoritativeTrackLikeState.liked,
+    );
+
+    preConfirmLookup.complete(
+      const TrackLikeStatusResult(status: TrackLikeDirectStatus.notLiked),
+    );
+    await staleBeforeConfirm;
+    expect(
+      confirmController.stateFor(track),
+      AuthoritativeTrackLikeState.liked,
+    );
+    confirmController.dispose();
+
+    // 3. Mutation completing AFTER invalidateSession() must not revive cleared state.
+    final pendingMutation = Completer<TrackLikeMutationResult>();
+    final invalidatedController = _controller(
+      _FakePlaylistGateway.fromResults(const []),
+      trackLikeGateway: _PendingTrackMutationGateway(pendingMutation),
+      directStatusGateway: _FakeDirectStatusGateway.fromResults(const []),
+    );
+    final mutationFuture = invalidatedController.setLiked(
+      track: track,
+      liked: true,
+    );
+    invalidatedController.invalidateSession();
+    pendingMutation.complete(
+      const TrackLikeMutationResult(confirmedState: TrackLikeState.liked),
+    );
+    await mutationFuture;
+    expect(
+      invalidatedController.stateFor(track),
+      AuthoritativeTrackLikeState.unavailable,
+    );
+    invalidatedController.dispose();
+  });
 }
 
 TrackLikePresentationController _controller(
   PlaylistDetailGateway gateway, {
   TrackLikeGateway? trackLikeGateway,
+  TrackLikeStatusGateway? directStatusGateway,
+  DateTime Function()? clock,
 }) {
   final mutations = LibraryMutationCoordinator(
     providerId: 'qq-music',
@@ -515,7 +951,60 @@ TrackLikePresentationController _controller(
     enabled: true,
     playlistGateway: gateway,
     mutations: mutations,
+    directStatusGateway: directStatusGateway,
+    clock: clock,
   );
+}
+
+class _FakeDirectStatusGateway implements TrackLikeStatusGateway {
+  _FakeDirectStatusGateway(this.operations);
+
+  _FakeDirectStatusGateway.fromResults(List<TrackLikeStatusResult> results)
+    : operations = results
+          .map<TrackLikeStatusOperation>(_ImmediateDirectStatusOperation.new)
+          .toList();
+
+  final List<TrackLikeStatusOperation> operations;
+  final List<(String, String, bool)> requests = [];
+  int _index = 0;
+
+  @override
+  TrackLikeStatusOperation beginLookup({
+    required String providerId,
+    required String opaqueTrackId,
+    bool bypassCache = false,
+  }) {
+    requests.add((providerId, opaqueTrackId, bypassCache));
+    return operations[_index++];
+  }
+}
+
+class _ImmediateDirectStatusOperation implements TrackLikeStatusOperation {
+  const _ImmediateDirectStatusOperation(this.result);
+
+  final TrackLikeStatusResult result;
+
+  @override
+  bool cancel() => true;
+
+  @override
+  Future<TrackLikeStatusResult> run() async => result;
+}
+
+class _PendingDirectStatusOperation implements TrackLikeStatusOperation {
+  _PendingDirectStatusOperation(this.completer);
+
+  final Completer<TrackLikeStatusResult> completer;
+  bool cancelled = false;
+
+  @override
+  bool cancel() {
+    cancelled = true;
+    return true;
+  }
+
+  @override
+  Future<TrackLikeStatusResult> run() => completer.future;
 }
 
 class _FakePlaylistGateway
@@ -603,4 +1092,29 @@ class _TrackMutationOperation implements TrackLikeMutationOperation {
     owner.runCount += 1;
     return owner.result;
   }
+}
+
+class _PendingTrackMutationGateway implements TrackLikeGateway {
+  const _PendingTrackMutationGateway(this.completer);
+
+  final Completer<TrackLikeMutationResult> completer;
+
+  @override
+  TrackLikeMutationOperation beginMutation({
+    required String providerId,
+    required String opaqueTrackId,
+    required TrackLikeState desiredState,
+  }) => _PendingTrackMutationOperation(completer);
+}
+
+class _PendingTrackMutationOperation implements TrackLikeMutationOperation {
+  const _PendingTrackMutationOperation(this.completer);
+
+  final Completer<TrackLikeMutationResult> completer;
+
+  @override
+  bool cancel() => true;
+
+  @override
+  Future<TrackLikeMutationResult> run() => completer.future;
 }
