@@ -860,36 +860,11 @@ Widget _buildSettingsIconBadge(
   ColorScheme colors,
   IconData icon, {
   required bool enabled,
-}) {
-  final editorial =
-      theme.extension<MusicEditorialTheme>() ?? MusicEditorialTheme.standard;
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: editorial.isEditorial
-          ? (enabled
-                ? editorial.paperCanvas
-                : colors.onSurface.withValues(alpha: 0.06))
-          : (enabled
-                ? colors.secondaryContainer.withValues(alpha: 0.65)
-                : colors.onSurface.withValues(alpha: 0.08)),
-      border: editorial.isEditorial
-          ? Border.all(color: editorial.hairline)
-          : null,
-      borderRadius: editorial.isEditorial
-          ? editorial.controlRadius
-          : const BorderRadius.all(Radius.circular(12)),
-    ),
-    child: SizedBox(
-      width: 40,
-      height: 40,
-      child: Icon(
-        icon,
-        size: editorial.isEditorial ? 20 : 22,
-        color: enabled ? colors.onSecondaryContainer : theme.disabledColor,
-      ),
-    ),
-  );
-}
+}) => Icon(
+  icon,
+  size: 24,
+  color: enabled ? colors.onSurfaceVariant : theme.disabledColor,
+);
 
 /// Native Material ListTile + PopupMenuButton; Settings owner saves values.
 class _SettingsChoiceTile<T> extends StatefulWidget {
@@ -1746,7 +1721,7 @@ bool _fitsInline(
   }
 
   return width >= 280 &&
-      measure(title, titleStyle) + measure(value, valueStyle) + 148 <= width;
+      measure(title, titleStyle) + measure(value, valueStyle) + 132 <= width;
 }
 
 class _SettingsPalettePreview extends StatelessWidget {
@@ -1864,21 +1839,7 @@ class _CompactSettingsMenuTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.secondaryContainer.withValues(alpha: 0.65),
-                  borderRadius: const BorderRadius.all(Radius.circular(12)),
-                ),
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: Icon(
-                    section.icon,
-                    size: 22,
-                    color: colors.onSecondaryContainer,
-                  ),
-                ),
-              ),
+              Icon(section.icon, size: 24, color: colors.onSurfaceVariant),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -2012,13 +1973,16 @@ class _SettingsVisualStyleCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildSettingsIconBadge(
-                theme,
-                colors,
-                Icons.auto_stories_outlined,
-                enabled: enabled,
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: _buildSettingsIconBadge(
+                  theme,
+                  colors,
+                  Icons.auto_stories_outlined,
+                  enabled: enabled,
+                ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

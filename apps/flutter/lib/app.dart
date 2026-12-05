@@ -2268,16 +2268,6 @@ class _PanelIcon extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: MusicRadii.content,
-      ),
-      child: Icon(icon, color: colors.onPrimaryContainer, size: 30),
-    );
-  }
+  Widget build(BuildContext context) =>
+      Icon(icon, color: Theme.of(context).colorScheme.primary, size: 32);
 }

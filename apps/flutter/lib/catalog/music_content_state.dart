@@ -23,22 +23,11 @@ class MusicLoadingPanel extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const SizedBox.square(
-                      dimension: 64,
-                      child: Center(
-                        child: SizedBox.square(
-                          dimension: 28,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            strokeCap: StrokeCap.round,
-                          ),
-                        ),
-                      ),
+                  const SizedBox.square(
+                    dimension: 32,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      strokeCap: StrokeCap.round,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -217,16 +206,7 @@ class MusicContentStatePanel extends StatelessWidget {
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.secondaryContainer,
-            shape: BoxShape.circle,
-          ),
-          child: SizedBox.square(
-            dimension: 64,
-            child: Icon(icon, size: 30, color: colors.onSecondaryContainer),
-          ),
-        ),
+        Icon(icon, size: 44, color: colors.onSurfaceVariant),
         const SizedBox(height: 16),
         Text(
           title,

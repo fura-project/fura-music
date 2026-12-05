@@ -21,10 +21,10 @@ enum MusicArtworkKind {
 /// Unified, theme-aware artwork placeholder for loading, missing, and failed
 /// artwork slots across the application.
 ///
-/// Adapts icon scale and medallion framing to the rendered container bounds so
-/// compact list thumbnails stay uncluttered while shelf cards, collection
-/// headers, and Hero banners present intentional visual weight in both
-/// Material 3 and Magazine Editorial themes (light & dark).
+/// Adapts icon scale to the rendered container bounds so compact list
+/// thumbnails stay uncluttered while shelf cards, collection headers, and Hero
+/// banners present clean, proportional glyphs without extra decorative rings in
+/// both Material 3 and Magazine Editorial themes (light & dark).
 class MusicArtworkPlaceholder extends StatelessWidget {
   const MusicArtworkPlaceholder({
     this.kind = MusicArtworkKind.track,
@@ -74,9 +74,6 @@ class MusicArtworkPlaceholder extends StatelessWidget {
 
     final Color topColor;
     final Color bottomColor;
-    final Color medallionFill;
-    final Color medallionBorder;
-    final Color outerRingBorder;
     final Color glyphColor;
 
     if (editorial.isEditorial) {
@@ -86,13 +83,6 @@ class MusicArtworkPlaceholder extends StatelessWidget {
         editorial.hairline,
         dark ? 0.24 : 0.30,
       )!;
-      medallionFill = editorial.paperCanvas.withValues(
-        alpha: dark ? 0.44 : 0.72,
-      );
-      medallionBorder = editorial.hairline;
-      outerRingBorder = editorial.hairline.withValues(
-        alpha: dark ? 0.65 : 0.75,
-      );
       glyphColor = kind == MusicArtworkKind.playingTrack
           ? editorial.accentSeal
           : Color.lerp(editorial.inkSecondary, editorial.inkMuted, 0.35)!;
@@ -107,13 +97,6 @@ class MusicArtworkPlaceholder extends StatelessWidget {
         colors.secondaryContainer,
         dark ? 0.18 : 0.28,
       )!;
-      medallionFill = colors.surface.withValues(alpha: dark ? 0.26 : 0.58);
-      medallionBorder = colors.outlineVariant.withValues(
-        alpha: dark ? 0.45 : 0.62,
-      );
-      outerRingBorder = colors.outlineVariant.withValues(
-        alpha: dark ? 0.26 : 0.38,
-      );
       glyphColor = kind == MusicArtworkKind.playingTrack
           ? colors.primary
           : Color.lerp(
@@ -187,56 +170,21 @@ class MusicArtworkPlaceholder extends StatelessWidget {
             );
           }
 
-          final isLarge = side >= 180;
-          final computedIconSize = isLarge
-              ? (side * 0.20).clamp(36.0, 52.0)
-              : (side * 0.25).clamp(24.0, 38.0);
-          final maxMedallion = side * 0.64;
-          final minMedallion = math.min(44.0, maxMedallion);
-          final maxIcon = math.max(16.0, maxMedallion * 0.56);
+          final computedIconSize = (side * 0.28).clamp(28.0, 56.0);
+          final maxIcon = math.max(28.0, side * 0.36);
           final resolvedIconSize = (iconSize ?? computedIconSize).clamp(
             16.0,
             maxIcon,
           );
-          final medallionDiameter = (resolvedIconSize * (isLarge ? 1.95 : 1.9))
-              .clamp(minMedallion, maxMedallion);
 
-          Widget emblem = Container(
-            width: medallionDiameter,
-            height: medallionDiameter,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: medallionFill,
-              border: Border.all(color: medallionBorder),
-            ),
-            alignment: Alignment.center,
+          return Align(
+            alignment: resolvedAlignment,
             child: Icon(
               resolvedIcon,
               size: resolvedIconSize,
               color: glyphColor,
             ),
           );
-
-          if (isLarge) {
-            final maxRing = side * 0.76;
-            final minRing = math.min(medallionDiameter + 12, maxRing);
-            final ringDiameter = (medallionDiameter * 1.38).clamp(
-              minRing,
-              maxRing,
-            );
-            emblem = Container(
-              width: ringDiameter,
-              height: ringDiameter,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: outerRingBorder),
-              ),
-              alignment: Alignment.center,
-              child: emblem,
-            );
-          }
-
-          return Align(alignment: resolvedAlignment, child: emblem);
         },
       ),
     );

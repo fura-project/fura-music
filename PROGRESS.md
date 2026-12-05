@@ -11,6 +11,14 @@ execution:
 
 # Current State
 
+- **2026-11-30 Global MD3 decorative icon/spinner cushion cleanup:**
+  Removed unnecessary circular/box background cushions that were added to shared global widgets and affected all themes (including default Material 3):
+  - `MusicLoadingPanel` & `MusicContentStatePanel` (`apps/flutter/lib/catalog/music_content_state.dart`): stripped the `64x64` circular `DecoratedBox` behind `CircularProgressIndicator` (visible as a dark disc in Comments/loading dialogs) and behind empty/error state icons; restored direct native MD3 `32dp` spinner and `44dp` `onSurfaceVariant` icon.
+  - `MusicArtworkPlaceholder` (`apps/flutter/lib/catalog/music_artwork_placeholder.dart`): removed the inner circular medallion and concentric outer ring `Container`s on medium/large placeholders while preserving proportional icon scaling, explicit `iconSize` clamping, and Hero `Alignment(0, -0.18)` spotlight positioning.
+  - Settings rows & compact category tiles (`apps/flutter/lib/settings/settings_page.dart`): removed the `40x40` rounded-square icon boxes in `_buildSettingsIconBadge` and `_CompactSettingsMenuTile`, restoring clean `24dp` `onSurfaceVariant` icons and adjusting `_fitsInline` chrome allowance (`148 -> 132`).
+  - Login/status panel icon (`apps/flutter/lib/app.dart`): simplified `_PanelIcon` from a `56x56` `primaryContainer` box to a clean `32dp` `colors.primary` icon.
+  - **Verification:** `dart format --output=none --set-exit-if-changed` (6 files, 0 changed), `dart analyze` (0 issues), `flutter test` across `test/catalog/music_artwork_placeholder_test.dart`, `test/catalog/music_content_state_test.dart`, `test/settings/`, `test/comments/`, `test/theme/editorial_theme_test.dart`, `test/home/home_spotlight_preload_test.dart`, `test/search/track_search_page_test.dart`, and `test/widget_test.dart` (**303/303 passed**).
+
 - **2026-11-29 HD-039 QQ Music Track Favorite production promotion & write compatibility validation:**
   Promoted `music.musicasset.SongFavRead / IsSongFanByMid` into production QQ
   Heart resolution and upgraded single-track favorite mutations (`dirId = 201`)

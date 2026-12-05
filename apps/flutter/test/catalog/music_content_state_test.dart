@@ -58,6 +58,13 @@ void main() {
 
     expect(find.text('Loading Album Tracks'), findsOneWidget);
     expect(find.bySemanticsLabel('Loading Album Tracks'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(MusicLoadingPanel),
+        matching: find.byType(DecoratedBox),
+      ),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
     semantics.dispose();
   });
@@ -92,6 +99,18 @@ void main() {
         (widget) => widget is Semantics && widget.properties.liveRegion == true,
       ),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MusicContentStatePanel),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is DecoratedBox &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).shape == BoxShape.circle,
+        ),
+      ),
+      findsNothing,
     );
     await tester.tap(find.text('Try again'));
     expect(retryCount, 1);

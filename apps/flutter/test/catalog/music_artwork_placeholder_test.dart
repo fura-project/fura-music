@@ -116,7 +116,8 @@ void main() {
           findsNothing,
         );
 
-        // Medium 140px shelf card: single medallion framing.
+        // Medium 140px shelf card: clean proportionally scaled icon, no inner
+        // medallion Container.
         await tester.pumpWidget(
           MaterialApp(
             theme: MusicMaterialTheme.light(
@@ -134,16 +135,20 @@ void main() {
             ),
           ),
         );
+        final mediumIcon = tester.widget<Icon>(
+          find.byIcon(Icons.queue_music_rounded),
+        );
+        expect(mediumIcon.size, greaterThan(compactIcon.size!));
         expect(
           find.descendant(
             of: find.byType(MusicArtworkPlaceholder),
             matching: find.byType(Container),
           ),
-          findsOneWidget,
+          findsNothing,
         );
 
-        // Large 260px Hero spotlight: concentric outer ring + medallion shifted
-        // above bottom headline area.
+        // Large 260px Hero spotlight: larger clean icon shifted above bottom
+        // headline area, without concentric circular rings.
         await tester.pumpWidget(
           MaterialApp(
             theme: MusicMaterialTheme.dark(
@@ -162,12 +167,16 @@ void main() {
             ),
           ),
         );
+        final heroIcon = tester.widget<Icon>(
+          find.byIcon(Icons.auto_awesome_rounded),
+        );
+        expect(heroIcon.size, greaterThan(mediumIcon.size!));
         expect(
           find.descendant(
             of: find.byType(MusicArtworkPlaceholder),
             matching: find.byType(Container),
           ),
-          findsNWidgets(2),
+          findsNothing,
         );
         final align = tester.widget<Align>(
           find
