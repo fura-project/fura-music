@@ -87,11 +87,12 @@ fn format_write_line(
 }
 
 /// Runs the strictly bounded reversible favorite roundtrip gate:
-/// L1 preflight (`notLiked` required) -> L2 single AddSonglist -> L3 readback (`liked`) ->
-/// L4 single DelSonglist -> L5 readback (`notLiked` restored).
+/// L1 preflight (`notLiked` required) -> L2 single `AddSonglist` -> L3 readback (`liked`) ->
+/// L4 single `DelSonglist` -> L5 readback (`notLiked` restored).
 ///
 /// Never retries a write, never rotates profiles automatically, and never logs
 /// account or Track identifiers.
+#[allow(clippy::too_many_lines)]
 pub async fn run_reversible_roundtrip<T>(
     client: &QqMusicClient<T>,
     credential: &Credential,
@@ -101,29 +102,27 @@ where
     T: HttpTransport,
 {
     let target = PUBLIC_REVERSIBLE_TARGET;
-    let pre_state = match client
+    let Ok(batch) = client
         .track_like_statuses(credential, &[target.song_mid])
         .await
-    {
-        Ok(batch) => batch
-            .statuses()
-            .first()
-            .copied()
-            .unwrap_or(QqMusicTrackLikeStatus::Unknown),
-        Err(_) => {
-            eprintln!(
-                "FURA_QQ_TRACK_FAVORITE_GATE phase=L1_preflight profile={} pre_state=unknown outcome=aborted_preflight_error writes=0",
-                profile.id()
-            );
-            return RoundtripSummary {
-                live_add: "BLOCKED",
-                live_add_readback: "NOT_RUN",
-                live_remove: "NOT_RUN",
-                live_remove_readback: "NOT_RUN",
-                initial_state_restored: "NOT_RUN",
-            };
-        }
+    else {
+        eprintln!(
+            "FURA_QQ_TRACK_FAVORITE_GATE phase=L1_preflight profile={} pre_state=unknown outcome=aborted_preflight_error writes=0",
+            profile.id()
+        );
+        return RoundtripSummary {
+            live_add: "BLOCKED",
+            live_add_readback: "NOT_RUN",
+            live_remove: "NOT_RUN",
+            live_remove_readback: "NOT_RUN",
+            initial_state_restored: "NOT_RUN",
+        };
     };
+    let pre_state = batch
+        .statuses()
+        .first()
+        .copied()
+        .unwrap_or(QqMusicTrackLikeStatus::Unknown);
 
     if pre_state != QqMusicTrackLikeStatus::NotLiked {
         eprintln!(
@@ -156,35 +155,33 @@ where
         .await;
 
     // L3: Independent direct status readback.
-    let add_post = match client
+    let Ok(batch) = client
         .track_like_statuses(credential, &[target.song_mid])
         .await
-    {
-        Ok(batch) => batch
-            .statuses()
-            .first()
-            .copied()
-            .unwrap_or(QqMusicTrackLikeStatus::Unknown),
-        Err(_) => {
-            eprintln!(
-                "{}",
-                format_write_line(
-                    "L2_L3_add",
-                    &add_diag,
-                    pre_state,
-                    QqMusicTrackLikeStatus::Unknown,
-                    "add_readback_failed",
-                )
-            );
-            return RoundtripSummary {
-                live_add: "BLOCKED",
-                live_add_readback: "FAIL",
-                live_remove: "NOT_RUN",
-                live_remove_readback: "NOT_RUN",
-                initial_state_restored: "BLOCKED",
-            };
-        }
+    else {
+        eprintln!(
+            "{}",
+            format_write_line(
+                "L2_L3_add",
+                &add_diag,
+                pre_state,
+                QqMusicTrackLikeStatus::Unknown,
+                "add_readback_failed",
+            )
+        );
+        return RoundtripSummary {
+            live_add: "BLOCKED",
+            live_add_readback: "FAIL",
+            live_remove: "NOT_RUN",
+            live_remove_readback: "NOT_RUN",
+            initial_state_restored: "BLOCKED",
+        };
     };
+    let add_post = batch
+        .statuses()
+        .first()
+        .copied()
+        .unwrap_or(QqMusicTrackLikeStatus::Unknown);
 
     if add_post != QqMusicTrackLikeStatus::Liked {
         let outcome = if add_diag.is_80105 {
@@ -237,35 +234,33 @@ where
         .await;
 
     // L5: Independent direct status readback confirming initial state restored.
-    let remove_post = match client
+    let Ok(batch) = client
         .track_like_statuses(credential, &[target.song_mid])
         .await
-    {
-        Ok(batch) => batch
-            .statuses()
-            .first()
-            .copied()
-            .unwrap_or(QqMusicTrackLikeStatus::Unknown),
-        Err(_) => {
-            eprintln!(
-                "{}",
-                format_write_line(
-                    "L4_L5_remove",
-                    &remove_diag,
-                    add_post,
-                    QqMusicTrackLikeStatus::Unknown,
-                    "remove_readback_failed",
-                )
-            );
-            return RoundtripSummary {
-                live_add: "PASS",
-                live_add_readback: "PASS",
-                live_remove: "BLOCKED",
-                live_remove_readback: "FAIL",
-                initial_state_restored: "BLOCKED",
-            };
-        }
+    else {
+        eprintln!(
+            "{}",
+            format_write_line(
+                "L4_L5_remove",
+                &remove_diag,
+                add_post,
+                QqMusicTrackLikeStatus::Unknown,
+                "remove_readback_failed",
+            )
+        );
+        return RoundtripSummary {
+            live_add: "PASS",
+            live_add_readback: "PASS",
+            live_remove: "BLOCKED",
+            live_remove_readback: "FAIL",
+            initial_state_restored: "BLOCKED",
+        };
     };
+    let remove_post = batch
+        .statuses()
+        .first()
+        .copied()
+        .unwrap_or(QqMusicTrackLikeStatus::Unknown);
 
     if remove_post == QqMusicTrackLikeStatus::NotLiked {
         let remove_outcome = if remove_result.is_ok() {

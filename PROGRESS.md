@@ -11,6 +11,13 @@ execution:
 
 # Current State
 
+- **2026-12-05 Offline quality gate Rust 1.97.1 baseline & strict clippy fix:**
+  Fixed CI `Offline quality gate` failures introduced by `414cf4e` against the pinned `RUST_BASELINE_VERSION: 1.97.1` toolchain and workspace `clippy::pedantic` (`-D warnings`):
+  - `crates/qqmusic-client/src/track_likes.rs`: replaced unstable `Option::map_or_default` (`E0658`, `result_option_map_or_default`, stabilized post-1.97.1) with `Option::map_or_else(Vec::new, ...)`.
+  - `crates/provider-qqmusic/src/lib.rs`: replaced suboptimal `Duration::from_secs(120)` / `Duration::from_secs(60)` with `Duration::from_mins(2)` / `Duration::from_mins(1)` (stable since Rust 1.91.0), removed unused test helper `TrackLikeTransport::signed`, and annotated `track_like_mutation_enforces_readback_truth_and_80105_semantics` with `#[allow(clippy::too_many_lines)]`.
+  - `crates/qqmusic-client/tests/support/track_favorite_roundtrip_gate.rs`, `crates/qqmusic-client/tests/live_qq_type2_refresh_gate.rs`, `crates/qqmusic-client/tests/live_wechat_refresh_gate.rs`: added doc backticks around `AddSonglist` / `DelSonglist`, replaced 3 `single_match_else` `match` blocks with `let Ok(batch) = ... else`, and annotated `run_reversible_roundtrip` with `#[allow(clippy::too_many_lines)]`.
+  - **Verification (full `Offline quality gate` mirror):** `scripts/ci/*` & `packaging/linux/test_appimage_tools.sh` (all passed), `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` (0 warnings on `clippy 0.1.97`), `cargo clippy --locked -p qqmusic-client --features track-like-status-research --all-targets -- -D warnings`, `cargo test --locked --workspace --all-targets`, `cargo test --locked -p qqmusic-client --features track-like-status-research --all-targets`, `dart format --output=none --set-exit-if-changed lib test integration_test packages` (318 files, 0 changed), `dart analyze` (0 issues), full `flutter test --no-pub` (**1,212/1,212 passed**).
+
 - **2026-11-30 Global MD3 decorative icon/spinner cushion cleanup:**
   Removed unnecessary circular/box background cushions that were added to shared global widgets and affected all themes (including default Material 3):
   - `MusicLoadingPanel` & `MusicContentStatePanel` (`apps/flutter/lib/catalog/music_content_state.dart`): stripped the `64x64` circular `DecoratedBox` behind `CircularProgressIndicator` (visible as a dark disc in Comments/loading dialogs) and behind empty/error state icons; restored direct native MD3 `32dp` spinner and `44dp` `onSurfaceVariant` icon.

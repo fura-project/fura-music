@@ -602,7 +602,7 @@ async fn bounded_disposable_wechat_track_like_true_gate() {
 /// Requires `FURA_QQ_TRACK_FAVORITE_LIVE_GATE=1` and a private transient
 /// `FURA_QQ_TRACK_FAVORITE_QR_PATH`. Optional `FURA_QQ_TRACK_FAVORITE_PROFILE`
 /// selects one explicit compatibility profile (`c0`..`c4`, default `c0`).
-/// Sends at most one AddSonglist and one DelSonglist with direct readback after
+/// Sends at most one `AddSonglist` and one `DelSonglist` with direct readback after
 /// each write; never retries writes and never logs identity or secrets.
 #[tokio::test]
 #[ignore = "Human-operated disposable QQ WeChat reversible Track Favorite live gate"]

@@ -81,7 +81,7 @@ const MAX_OMITTED_TRACK_RECOVERY_CACHE_ENTRIES: usize = 256;
 /// entries. Long enough to absorb UI rebuilds and track revisits without
 /// persisting remote favorite changes indefinitely or replacing the full
 /// Liked Songs snapshot.
-const DIRECT_TRACK_LIKE_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+const DIRECT_TRACK_LIKE_CACHE_TTL: std::time::Duration = std::time::Duration::from_mins(2);
 const MAX_DIRECT_TRACK_LIKE_CACHE_ENTRIES: usize = 512;
 const MAX_DIRECT_TRACK_LIKE_SINGLE_FLIGHT_RETRIES: usize = 2;
 
@@ -6721,13 +6721,6 @@ mod tests {
             }
         }
 
-        fn signed(response: &Value) -> Self {
-            Self {
-                response: HttpResponse::new(200, encode_ag1_response(response)),
-                requests: Mutex::new(Vec::new()),
-            }
-        }
-
         fn requests(&self) -> Vec<HttpRequest> {
             self.requests.lock().expect("request lock").clone()
         }
@@ -13293,7 +13286,7 @@ mod tests {
             Ok(super::QqMusicTrackLikeStatus::Liked)
         );
         // Before TTL expires -> cache hit.
-        tokio::time::advance(std::time::Duration::from_secs(60)).await;
+        tokio::time::advance(std::time::Duration::from_mins(1)).await;
         assert_eq!(
             provider.direct_track_like_status(&track, false).await,
             Ok(super::QqMusicTrackLikeStatus::Liked)
@@ -13382,6 +13375,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn track_like_mutation_enforces_readback_truth_and_80105_semantics() {
         let track = qq_track_id("track:41001:0:ReadbackMid:FileMid");
 

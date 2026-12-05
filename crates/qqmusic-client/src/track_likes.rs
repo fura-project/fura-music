@@ -611,7 +611,7 @@ pub fn inspect_track_like_request_shape(
     )?;
     let mut comm_field_names: Vec<String> = parsed["comm"]
         .as_object()
-        .map_or_default(|map| map.keys().cloned().collect());
+        .map_or_else(Vec::new, |map| map.keys().cloned().collect());
     comm_field_names.sort();
     let rpc_key = if profile.uses_ag1() {
         "playlist"
